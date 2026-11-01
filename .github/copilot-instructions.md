@@ -3,6 +3,7 @@ Copyrights
  - Update it to use the current year.
  - If the file has multiple date ranges, such as "Copyright 2000-2010, 2013-2014 ...", change the format to a single range, starting with the earliest year listed and ending with the current year.
  - If there is a comma immediately after the year or a range of years, remove it.
+ - No compressing the copyright notice. If there is a place to put a copyright notice, it should be the whole thing, including all of the disclaimers.
 Comment headers
  - All new C functions need to have Doxygen-style comment headers.
  - All new Python functions need to have a simple comment header, which can just be a single line '#' comment.
@@ -11,8 +12,13 @@ Running ./configure and building
 Code formatting and standards
  - The code was originally written with a strict 80-column line size. This has since been relaxed to 132 columns.
  - Use of C99 features is permitted, including inline declarations.
- - No double-spacing in Python code.
+ - No double-spacing.
+ - C source files have 4-column indentation, in the Vim style (tabs every 8 columns).
 Unit testing
  - Added or changed code should have as close to 100% unit test code coverage as possible. This is enforced informally at the moment, by periodically running gcov on the suite of unit tests. Gcov does not need to be run with every commit.
  - Most unit tests are in Python in the Test/ directory under each component. The naming convention is that the class should be Test<component><functionality>, e.g., TestS3270Nvt, and each test should be named `test_<component>_<feature>`, e.g., `test_s3270_nvt_clear`.
- - Most unit tests have an implicit dependency on the built executables being in $PATH. This is automated by running Python-based unit tests via 'make pytests PYTESTS=<name-of-test>', e.g., 'make pytests PYTESTS=x3270.Test' to run all of the x3270 tests, or 'make pytests PYTESTS=x3270.Test.testX3270a' to run the x3270a tests.
+ - Most unit tests have an implicit dependency on the built executables being in $PATH. This is automated by running Python-based unit tests via 'make pytests PYTESTS=<name-of-test>', e.g., 'make pytests PYTESTS=x3270.Test' to run all of the x3270 tests, or 'make pytests PYTESTS=x3270.Test.testSmoke' to run the x3270 smoke tests.
+Makefiles
+ - All build products need to go under obj/. No exceptions, no transients. The way this is done is by having a source subdirectory Makefile that sets up the correct subdirectory under obj/, sets up the search paths, and then runs Makefile.obj from the right obj/ subdirectory.
+ - For C code, automatic dependency generation is used (.d files). So every .c file needs to be compiled into a .o (and .d) file. That means that the final link step for an executable cannot include .c files -- only .o files.
+ - Everything (products, tests) needs to be buildable from the top-level Makefile. No one-off recipes like 'make -C some-deep-subdirectory' as the only way to do something are allowed. Release operations are generally built from Makefile.aux.
