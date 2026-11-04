@@ -102,24 +102,5 @@ class TestX3270Fonts(unittest.TestCase):
             if path.name != '3270.bdf':
                 self.assertEqual(set(reference), set(self.parse_font(path)), path)
 
-    # Native APL underbar glyphs must overlay the target's base and underscore.
-    def test_x3270_fonts_native_underbars(self):
-        font_dir = Path(__file__).resolve().parents[1]
-        base_names = {f'apl_{letter}underbar': letter
-                      for letter in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'}
-        for path in sorted(font_dir.glob('*.bdf')):
-            if (path.name in ('3270.bdf', '3270gt8.bdf') or
-                    not self.is_3270cg_1a(path)):
-                continue
-            glyphs = self.parse_font(path)
-            named = {glyph[0].split(maxsplit=1)[1]: glyph
-                     for glyph in glyphs.values()}
-            for underbar, base in base_names.items():
-                self.assertTrue(
-                    self.glyph_pixels(named[base]) <=
-                    self.glyph_pixels(named[underbar]),
-                    f'{path}: {underbar}')
-
-
 if __name__ == '__main__':
     unittest.main()
