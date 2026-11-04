@@ -6,7 +6,7 @@ COMMENT " Page 1: EBCDIC APL/APL2 set, CG order"
 COMMENT " Page 2: (first 16 characters only) DEC line-drawing characters from"
 COMMENT "  fixed-width X fonts"
 COMMENT ""
-COMMENT "Copyright (c) 1993-2009, Paul Mattes."
+COMMENT "Copyright (c) 1993-2026, Paul Mattes."
 COMMENT "Copyright (c) 1990, Jeff Sparkes."
 COMMENT "Copyright (c) 1989, Georgia Tech Research Corporation (GTRC),"
 COMMENT " Atlanta, GA 30332."
@@ -692,7 +692,7 @@ BITMAP
 0000
 0000
 ENDCHAR
-STARTCHAR paragraph
+STARTCHAR pesetasign
 ENCODING 30
 SWIDTH 562 0
 DWIDTH 9 0
@@ -8126,7 +8126,7 @@ BITMAP
 0000
 0000
 ENDCHAR
-STARTCHAR apl_dieresisjot
+STARTCHAR apl_diaeresisjot
 ENCODING 436
 SWIDTH 562 0
 DWIDTH 9 0
@@ -8147,7 +8147,7 @@ BITMAP
 0000
 0000
 ENDCHAR
-STARTCHAR apl_dieresiscircle
+STARTCHAR apl_diaeresiscircle
 ENCODING 437
 SWIDTH 562 0
 DWIDTH 9 0

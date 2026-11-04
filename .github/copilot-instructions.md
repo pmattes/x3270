@@ -1,8 +1,9 @@
 Copyrights
  Whenever a file with a copyright message at the top is modified, apply the following rules:
- - Update it to use the current year.
- - If the file has multiple date ranges, such as "Copyright 2000-2010, 2013-2014 ...", change the format to a single range, starting with the earliest year listed and ending with the current year.
+ - Update the line listing 'Paul Mattes' to use the current year.
+ - If that line has multiple date ranges, such as "Copyright 2000-2010, 2013-2014 ...", change the format to a single range, starting with the earliest year listed and ending with the current year.
  - If there is a comma immediately after the year or a range of years, remove it.
+ - When creating a new file with a copyright notice, do not compress it. If there is a place to put a copyright notice, it should be the whole thing, including all of the disclaimers.
 Comment headers
  - All new C functions need to have Doxygen-style comment headers.
  - All new Python functions need to have a simple comment header, which can just be a single line '#' comment.
