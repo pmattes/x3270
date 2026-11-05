@@ -3703,7 +3703,7 @@ redraw_char_inverted(int baddr, enum dbcs_state d)
 	b->u.bits.cs = CS_DBCS;
     } else if (bad_wrap) {
 	b->u.bits.cs = CS_BASE;
-    } else if (b->u.bits.cs & CS_GE) {
+    } else if (ea_buf[baddr].cs & CS_GE) {
 	b->u.bits.cs = CS_APL;
     } else {
 	unsigned char cs = ea_buf[baddr].cs & CS_MASK;
