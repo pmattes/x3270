@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2022 Paul Mattes.
+ * Copyright (c) 2021-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -36,14 +36,20 @@
 #include <signal.h>
 #include <setjmp.h>
 #include <fcntl.h>
+#if !defined(_WIN32) /*[*/
+#include <sys/wait.h>
+#include <unistd.h>
+#endif /*]*/
 
 #include "json.h"
 #include "sa_malloc.h"
 
+#if defined(_WIN32) /*[*/
 static jmp_buf jbuf;
 static bool got_sigabrt;
-static int dev_null;
 static int old_stderr;
+#endif /*]*/
+static int dev_null;
 
 /* Macro to free a JSON object and make sure there are no memory leaks. */
 #define CLEAN_UP do { \
@@ -60,8 +66,30 @@ static int old_stderr;
     sa_malloc_leak_check(); \
 } while (false)
 
-/* Macros to wrap code that is expected to fail an assertion. */
+/*
+ * Macros to wrap code that is expected to fail an assertion.
+ *
+ * abort() cannot be reliably recovered from with a signal handler, so on
+ * Unix, run the assertion in a child process and check its termination.
+ */
+#if !defined(_WIN32) /*[*/
 #define SIGABRT_START \
+    do { \
+	pid_t sigabrt_pid = fork(); \
+	int sigabrt_status; \
+	assert(sigabrt_pid >= 0); \
+	if (sigabrt_pid == 0) { \
+	    (void)dup2(dev_null, 2);
+#define SIGABRT_END \
+	    _exit(0); \
+	} \
+	assert(waitpid(sigabrt_pid, &sigabrt_status, 0) == sigabrt_pid); \
+	assert(WIFSIGNALED(sigabrt_status)); \
+	assert(WTERMSIG(sigabrt_status) == SIGABRT); \
+    } while (false)
+#else /*][*/
+#define SIGABRT_START \
+    got_sigabrt = false; \
     signal(SIGABRT, sigabrt); \
     (void)dup2(dev_null, 2); \
     if (!setjmp(jbuf)) {
@@ -70,6 +98,7 @@ static int old_stderr;
     signal(SIGABRT, SIG_DFL); \
     (void)dup2(old_stderr, 2); \
     assert(got_sigabrt);
+#endif /*]*/
 
 static void positive_parse_tests(void);
 static void negative_parse_tests(void);
@@ -93,6 +122,7 @@ static struct {
     { NULL, NULL }
 };
 
+#if defined(_WIN32) /*[*/
 /* SIGABRT handler. */
 static void
 sigabrt(int signo)
@@ -100,6 +130,7 @@ sigabrt(int signo)
     got_sigabrt = true;
     longjmp(jbuf, 1);
 }
+#endif /*]*/
 
 int
 main(int argc, char *argv[])
@@ -120,7 +151,9 @@ main(int argc, char *argv[])
 #else /*][*/
     dev_null = open("nul", O_WRONLY);
 #endif /*]*/
+#if defined(_WIN32) /*[*/
     old_stderr = dup(2);
+#endif /*]*/
     assert(dev_null >= 0);
 
     /* Loop through the tests. */
