@@ -144,8 +144,8 @@ static void	label_init(void);
 static void	sigchld_handler(int);
 static char    *user_icon_name = NULL;
 static void	copy_xres_to_res_bool(void);
-static ioid_t	caps_lock_id = NULL_IOID;
-static void	poll_shift(ioid_t id);
+static void	poll_shift(Widget w, XtPointer client_data, String action_name, XEvent *event,
+	String *Params, Cardinal *num_params);
 
 XrmOptionDescRec base_options[]= {
     { OptActiveIcon,	DotActiveIcon,	XrmoptionNoArg,		ResTrue },
@@ -921,36 +921,12 @@ main(int argc, char *argv[])
 	temporary_compose_map(Apl, "Init");
     }
 
+    /* Register a hook for keyboard state polling. */
+    XtAppAddActionHook(appcontext, poll_shift, NULL);
+
     /* Process X events forever. */
-    while (1) {
-	if (!any_deferred()) {
-	    /*
-	     * Block until there is an X event or an input event, while quietly processing Xt timeouts.
-	     * Note that we only do this if there are no deferred actions.
-	     */
-	    XEvent event;
-	    Boolean is_xevent = XtAppPeekEvent(appcontext, &event);
-	    if (!is_xevent && XtAppPending(appcontext) == 0) {
-		/* Yes, this happens sometimes, and there's nothing we can do about it. */
-		continue;
-	    }
-	}
-
-	/* Process X events, Xt timer events, and input events until there aren't any more. */
-	while (XtAppPending(appcontext) & (XtIMXEvent | XtIMTimer | XtIMAlternateInput)) {
-	    if (XtAppPending(appcontext) & XtIMXEvent) {
-		XtAppProcessEvent(appcontext, XtIMXEvent);
-		if (caps_lock_id == NULL_IOID) {
-		    caps_lock_id = AddTimeOut(50, poll_shift);
-		}
-	    }
-	    if (XtAppPending(appcontext) & (XtIMTimer | XtIMAlternateInput)) {
-		XtAppProcessEvent(appcontext, XtIMTimer | XtIMAlternateInput);
-	    }
-	}
-
-	/* Display the screen. */
-	screen_disp(false);
+    while (true) {
+	XtAppProcessEvent(appcontext, XtIMAll);
 
 	/* Run the task queues and one round of deferred actions. */
 	run_tasks();
@@ -960,6 +936,9 @@ main(int argc, char *argv[])
 
 	/* Poll for exited children. */
 	poll_children();
+
+	/* Display the screen. */
+	screen_disp(false);
 
 	/* This transaction is complete. Free the memory. */
 	txflush();
@@ -1054,9 +1033,10 @@ x3270_register(void)
 
 /* Poll for changes in Shift, Meta, Alt and CapsLock state. */
 static void
-poll_shift(ioid_t id)
+poll_shift(Widget w, XtPointer client_data, String action_name, XEvent *event,
+	String *Params, Cardinal *num_params)
 {
-    caps_lock_id = NULL_IOID;
+    vcdtrace(TC_SCHED, "poll_shift hook\n");
 
     Window root, child;
     int root_x, root_y, win_x, win_y;

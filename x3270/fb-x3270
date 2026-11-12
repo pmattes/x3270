@@ -1316,6 +1316,8 @@ x3270.container.translations: #override \n\
 	<KeyRelease>Alt_L:		PA-Shift()\n\
 	<KeyPress>Alt_R:		PA-Shift()\n\
 	<KeyRelease>Alt_R:		PA-Shift()\n\
+	<KeyPress>Caps_Lock:		PA-Shift()\n\
+	<KeyRelease>Caps_Lock:		PA-Shift()\n\
 	:<Key>:				Default()\n\
 	:<BtnDown>:			Default()\n\
 	:<BtnUp>:			Default()
@@ -1335,6 +1337,8 @@ x3270*screen.translations:		#override \n\
 	<KeyRelease>Alt_L:		PA-Shift()\n\
 	<KeyPress>Alt_R:		PA-Shift()\n\
 	<KeyRelease>Alt_R:		PA-Shift()\n\
+	<KeyPress>Caps_Lock:		PA-Shift()\n\
+	<KeyRelease>Caps_Lock:		PA-Shift()\n\
 	:<Key>:				Default()\n\
 	:<BtnDown>:			Default()\n\
 	:<BtnUp>:			Default()
@@ -1358,6 +1362,10 @@ x3270.keypadPopup.container.translations: #override \n\
 	<KeyRelease>Alt_L:		PA-Shift()\n\
 	<KeyPress>Alt_R:		PA-Shift()\n\
 	<KeyRelease>Alt_R:		PA-Shift()\n\
+	<KeyPress>Caps_Lock:		PA-Shift()\n\
+	<KeyRelease>Caps_Lock:		PA-Shift()\n\
+	<FocusIn>:			PA-Focus()\n\
+	<FocusOut>:			PA-Focus()\n\
 	:<Key>:				Default()
 x3270.errorPopup*translations:		#override \n\
 	<Key>Return:			PA-confirm()

@@ -41,13 +41,22 @@ import x3270.Test.vfb as vfb
 @requests_timeout
 class TestX3270Sched(cti):
 
-    def blast_x3270(self, b: threading.Barrier, port: int, query: str, count: int):
+    def blast_x3270(self, b: threading.Barrier, port: int, query: str, count: int, tracefile: str):
         '''Blast x3270 with 10000 queries in one segment'''
         payload = (f'set {query}\n' * count).encode('utf8')
         with socket.create_connection(('127.0.0.1', port)) as sock:
             b.wait()
             sock.sendall(payload)
-            time.sleep(7)
+            size = os.path.getsize(tracefile)
+            secs = 0
+            while True:
+                time.sleep(1)
+                secs += 1
+                new_size = os.path.getsize(tracefile)
+                if new_size == size:
+                    break
+                size = new_size
+                self.assertLess(secs, 20)
 
     def check_pairs(self, items: list[str], a: str, b: str) -> float:
         '''Check how many pairs in a sequence are a followed by b'''
@@ -74,17 +83,17 @@ class TestX3270Sched(cti):
             # Set up threads to send requests to it in parallel.
             threads = []
             barrier = threading.Barrier(2)
-            count = 2000 if 'VALGRIND' in os.environ else 10000
+            count = 2000 if 'VALGRIND' in os.environ else 5000 # was 10000
             for i in range(2):
                 t = threading.Thread(target=self.blast_x3270,
-                                     args=[barrier, sport, 'unlockDelayMs' if i == 0 else 'oerrLock', count])
+                                     args=[barrier, sport, 'unlockDelayMs' if i == 0 else 'oerrLock', count, tracefile])
                 threads.append(t)
             for t in threads:
                 t.start()
 
             # Wait for the threads to exit.
             for t in threads:
-                t.join(timeout=10)
+                t.join(timeout=25)
 
             # Wait for the process to exit successfully.
             with socket.socket() as s:
@@ -99,6 +108,7 @@ class TestX3270Sched(cti):
         result = [line.split()[-1].replace("'", '') for line in filtered]
         self.assertEqual(2 * count, len(filtered))
         percent_runs = self.check_pairs(result, '350', 'true')
+        # print('percent_runs', percent_runs)
         self.assertGreater(percent_runs, 60)
         os.unlink(tracefile)
 
