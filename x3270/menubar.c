@@ -35,6 +35,7 @@
 #include "globals.h"
 #include "xglobals.h"
 
+#include <assert.h>
 #include <X11/StringDefs.h>
 #include <X11/Xaw/Command.h>
 #include <X11/Xaw/MenuButton.h>
@@ -66,16 +67,19 @@
 #include "print_window.h"
 #include "pr3287_session.h"
 #include "printer_gui.h"
+#include "scale.h"
 #include "stmenu.h"
 #include "task.h"
 #include "telnet.h"
 #include "toggles.h"
+#include "txa.h"
 #include "unicodec.h"
 #include "utils.h"
 #include "xaa.h"
 #include "xappres.h"
 #include "xactions.h"
 #include "xkeypad.h"
+#include "xkybd.h"
 #include "xft_gui.h"
 #include "xio.h"
 #include "xmenubar.h"
@@ -83,7 +87,149 @@
 #include "xsave.h"
 #include "xscreen.h"
 
-#define MACROS_MENU	"macrosMenu"
+/* Menu names. */
+#define WCP(a, b)	a "." b
+
+#define nMENUBAR	"menuBarContainer"
+
+#define mFILE		"fileMenu"
+#define nABOUT		"aboutOption"
+#define mABOUT		"aboutMenu"
+#define nHELP		"helpOption"
+#define nFT		"ftOption"
+#define pFT		WCP(mFILE, nFT)
+#define nPRINTER	"printerOption"
+#define pPRINTER	WCP(mFILE, nPRINTER)
+#define mPRINTER	"printerMenu"
+#define nASSOC		"assocButton"
+#define pASSOC		WCP(mPRINTER, nASSOC)
+#define nLU		"luButton"
+#define pLU		WCP(mPRINTER, nLU)
+#define nPRINTER_OFF	"printerOffButton"
+#define pPRINTER_OFF	WCP(mPRINTER, nPRINTER_OFF)
+#define nSAVE_INPUT	"saveInputOption"
+#define pSAVE_INPUT	WCP(mFILE, nSAVE_INPUT)
+#define nRESTORE_INPUT	"restoreInputOption"
+#define pRESTORE_INPUT	WCP(mFILE, nRESTORE_INPUT)
+#define nREENABLE	"reenableKeyboardOption"
+#define pREENABLE	WCP(mFILE, nREENABLE)
+#define nSCRIPT_ABORT	"abortScriptOption"
+#define pSCRIPT_ABORT	WCP(mFILE, nSCRIPT_ABORT)
+#define nDISCONNECT	"disconnectOption"
+#define pDISCONNECT	WCP(mFILE, nDISCONNECT)
+#define nEXIT		"exitOption"
+#define pEXIT		WCP(mFILE, nEXIT)
+#define mEXIT		"exitMenu"
+
+#define mOPTIONS	"optionsMenu"
+#define mTOGGLES	"togglesMenu"
+#define nTOGGLES	"togglesOption"
+#define nKEYPAD_TOGGLE	"keypadOption"
+#define pKEYPAD_TOGGLE	WCP(mTOGGLES, nKEYPAD_TOGGLE)
+#define nM3278		"m3278Option"
+#define pM3278		WCP(mTOGGLES, nM3278)
+#define nM3279		"m3279Option"
+#define pM3279		WCP(mTOGGLES, nM3279)
+#define nMODELS		"modelsOption"
+#define pMODELS		WCP(mOPTIONS, nMODELS)
+#define mMODELS		"modelsMenu"
+#define nMODEL2		"model2Option"
+#define pMODEL2		WCP(mMODELS, nMODEL2)
+#define nMODEL3		"model3Option"
+#define pMODEL3		WCP(mMODELS, nMODEL3)
+#define nMODEL4		"model4Option"
+#define pMODEL4		WCP(mMODELS, nMODEL4)
+#define nMODEL5		"model5Option"
+#define pMODEL5		WCP(mMODELS, nMODEL5)
+#define nOVERSIZE	"oversizeOption"
+#define pOVERSIZE	WCP(mMODELS, nOVERSIZE)
+#define nSNAP		"snapOption"
+#define pSNAP		WCP(mOPTIONS, nSNAP)
+#define nSCALE		"scaleOption"
+#define mSCALE		"scaleMenu"
+#define nSCALE100	"scale100Option"
+#define pSCALE100	WCP(mSCALE, nSCALE100)
+#define nSCALE125	"scale125Option"
+#define pSCALE125	WCP(mSCALE, nSCALE125)
+#define nSCALE150	"scale150Option"
+#define pSCALE150	WCP(mSCALE, nSCALE150)
+#define nSCALE200	"scale200Option"
+#define pSCALE200	WCP(mSCALE, nSCALE200)
+#define nSCALE250	"scale250Option"
+#define pSCALE250	WCP(mSCALE, nSCALE250)
+#define nSCALE_OTHER	"scaleOtherOption"
+#define nSCHEME		"colorsOption"
+#define pSCHEME		WCP(mOPTIONS, nSCHEME)
+#define mSCHEME		"colorsMenu"
+#define mCODEPAGE	"codepageMenu"
+#define nCODEPAGE	"codepageOption"
+#define pCODEPAGE	WCP(mOPTIONS, nCODEPAGE)
+#define nRETRY		"retryOption"
+#define pRETRY		WCP(mTOGGLES, nRETRY)
+#define nRECONNECT	"reconnectOption"
+#define pRECONNECT	WCP(mTOGGLES, nRECONNECT)
+#define nFULLSCREEN	"fullscreenOption"
+#define pFULLSCREEN	WCP(mTOGGLES, nFULLSCREEN)
+#define nLINEMODE	"lineModeOption"
+#define pLINEMODE	WCP(mTOGGLES, nLINEMODE)
+#define nCHARMODE	"characterModeOption"
+#define pCHARMODE	WCP(mTOGGLES, nCHARMODE)
+#define nEXTENDED	"extendedDsOption"
+#define pEXTENDED	WCP(mTOGGLES, nEXTENDED)
+#define mFONTS		"fontsMenu"
+#define nFONTS		"fontsOption"
+#define pFONTS		WCP(mOPTIONS, nFONTS)
+#define nIDLE		"idleCommandOption"
+#define pIDLE		WCP(mOPTIONS, nIDLE)
+
+#define nCONNECT	"connectMenuButton"
+#define mHOST		"hostMenu"
+#define mRECENT		"recentMenu"
+
+#define mMACROS		"macrosMenu"
+#define nMACROS		"macrosMenuButton"
+
+#define nSPACE		"space"
+#define nTITLESPACE	"titleSspace"
+
+#define nLOCKED		"lockedIcon"
+#define nUNLOCKED	"unlockedIcon"
+#define nUNVERIFIED	"unverifiedIcon"
+
+#define nKEYPAD		"keypadButton"
+
+#define dSAVE		"SaveOptions"
+#define dCONNECT	"Connect"
+#define dOVERSIZE	"Oversize"
+#define dSCALE		"Scale"
+#define dFONT		"Font"
+#define dKEYMAP		"Keymap"
+
+/* Menu names. */
+static const char *menu_names[] = {
+    mFILE, mABOUT, mPRINTER, mEXIT, mOPTIONS, mTOGGLES, mMODELS, mSCALE,
+    mSCHEME, mCODEPAGE, mFONTS, mHOST, mRECENT, mMACROS
+};
+
+/* Dialogs. */
+static void do_save_options(Widget w _is_unused, XtPointer client_data _is_unused, XtPointer call_data _is_unused);
+static void do_connect_popup(Widget w _is_unused, XtPointer client_data _is_unused, XtPointer call_data _is_unused);
+static void do_oversize_popup(Widget w _is_unused, XtPointer client_data _is_unused, XtPointer call_data _is_unused);
+static void do_ascale_popup(Widget w _is_unused, XtPointer client_data _is_unused, XtPointer call_data _is_unused);
+static void do_otherfont(Widget w _is_unused, XtPointer userdata _is_unused, XtPointer calldata _is_unused);
+static void do_keymap(Widget w _is_unused, XtPointer userdata _is_unused, XtPointer calldata _is_unused);
+struct {
+    const char *name;
+    XtCallbackProc invoke;
+    fctx_t fctx;
+} dialogs[] = {
+    { dSAVE, do_save_options },
+    { dCONNECT, do_connect_popup },
+    { dOVERSIZE, do_oversize_popup },
+    { dSCALE, do_ascale_popup },
+    { dFONT, do_otherfont },
+    { dKEYMAP, do_keymap },
+};
 
 /* Menu widgets associated with toggles. */
 toggle_widget_t toggle_widget[N_TOGGLES];
@@ -95,10 +241,7 @@ static struct scheme {
     struct scheme *next;
 } *schemes, *last_scheme;
 static int scheme_count;
-static Widget  *scheme_widgets;
-static Widget file_menu;
-static Widget options_menu;
-static Widget fonts_option;
+static Widget *scheme_widgets;
 static Pixel fm_background = 0;
 static Dimension fm_borderWidth;
 static Pixel fm_borderColor;
@@ -113,11 +256,14 @@ static struct codepage {
     struct codepage *next;
 } *codepages, *last_codepage;
 static int codepage_count;
-static Widget  *codepage_widgets;
+static Widget *codepage_widgets;
 static struct host_list {
     char *name;
     struct host_list *next;
 } *host_list;
+static bool menu_popup_from_ctrl_click = false;
+
+static char *last_ascale_value = NULL;
 
 static void scheme_init(void);
 static void codepages_init(void);
@@ -135,8 +281,7 @@ static void menubar_printer(bool printer_on);
 static void menubar_remodel(bool ignored _is_unused);
 static void menubar_codepage(bool ignored _is_unused);
 static void menubar_keyboard_disable(bool ignored _is_unused);
-static void screensave_option(Widget w, XtPointer client_data,
-	XtPointer call_data);
+static void screensave_option(Widget w, XtPointer client_data, XtPointer call_data);
 
 #define NO_BANG(s)	(((s)[0] == '!')? (s) + 1: (s))
 
@@ -180,43 +325,8 @@ static void screensave_option(Widget w, XtPointer client_data,
 
 static Widget	menu_parent;
 static bool  	menubar_buttons;
-static Widget   disconnect_button;
-static Widget   exit_button;
-static Widget   exit_menu;
-static Widget   macros_button;
-static Widget	ft_button;
-static Widget	printer_button;
-static Widget	assoc_button;
-static Widget	lu_button;
-static Widget	printer_off_button;
-static Widget   connect_button;
-static Widget   locked_icon;
-static Widget   unlocked_icon;
-static Widget   unverified_icon;
-static Widget   keypad_button;
-static Widget	retry_button;
-static Widget	reconnect_button;
-static Widget	fullscreen_button;
-static Widget   linemode_button;
-static Widget   charmode_button;
-static Widget   models_option;
-static Widget   model_2_button;
-static Widget   model_3_button;
-static Widget   model_4_button;
-static Widget   model_5_button;
-static Widget	oversize_button;
-static Widget	extended_button;
-static Widget	m3278_button;
-static Widget	m3279_button;
-static Widget   keypad_option_button;
-static Widget	scheme_button;
-static Widget   connect_menu;
-static Widget	script_abort_button;
-static Widget	idle_button;
-static Widget	snap_button;
-static Widget	reenable_button;
-static Widget	save_input_button;
-static Widget	restore_input_button;
+
+static struct menu_hier *font_menu_root = NULL;
 
 static int scaled_locked_width;
 static int scaled_locked_height;
@@ -402,124 +512,173 @@ menubar_qheight(Dimension container_width)
     }
 }
 
+/**
+ * @brief Compute the pathname of a widget.
+ *
+ * @param[in] w		Widget to interrogate
+ * @returns Pathname
+ */
+const char *
+widget_path(Widget w)
+{
+    Widget parent = XtParent(w);
+    if (parent == NULL) {
+	return XtName(w);
+    } else {
+	return txAsprintf("%s.%s", widget_path(parent), XtName(w));
+    }
+}
+
+/**
+ * @brief Find a widget by name under menu_parent.
+ *
+ * @param[in] path	Path relative to menu_parent
+ * @returns Found widget or NULL
+ */
+static Widget
+find_widget(const char *path)
+{
+    return menu_parent? XtNameToWidget(menu_parent, path): NULL;
+}
+
 /*
  * Initialize the menu bar.
  */
 void
-menubar_init(Widget container, Dimension overall_width, Dimension current_width)
+menubar_init(bool force_regen, Widget container, Dimension overall_width, Dimension current_width)
 {
-    static Widget menu_bar;
     static bool ever = false;
     bool mb_old;
     Dimension height;
+    static int last_scale = -1;
+    bool rescaling = false;
 
     if (!ever) {
-
 	scheme_init();
 	codepages_init();
 	XtRegisterGrabAction(HandleMenu_xaction, True,
 		(ButtonPressMask|ButtonReleaseMask),
 		GrabModeAsync, GrabModeAsync);
+    }
 
-	/* Figure out which bitmaps to use. */
-	if (rescale(locked_width) >= locked20_width) {
-	    scaled_locked_width = locked20_width;
-	    scaled_locked_height = locked20_height;
-	    scaled_locked_bits = locked20_bits;
-	    scaled_unlocked_width = unlocked20_width;
-	    scaled_unlocked_height = unlocked20_height;
-	    scaled_unlocked_bits = unlocked20_bits;
-	} else if (rescale(locked_width) >= locked15_width) {
-	    scaled_locked_width = locked15_width;
-	    scaled_locked_height = locked15_height;
-	    scaled_locked_bits = locked15_bits;
-	    scaled_unlocked_width = unlocked15_width;
-	    scaled_unlocked_height = unlocked15_height;
-	    scaled_unlocked_bits = unlocked15_bits;
-	} else {
-	    scaled_locked_width = locked_width;
-	    scaled_locked_height = locked_height;
-	    scaled_locked_bits = locked_bits;
-	    scaled_unlocked_width = unlocked_width;
-	    scaled_unlocked_height = unlocked_height;
-	    scaled_unlocked_bits = unlocked_bits;
-	}
+    rescaling = (last_scale > 0 && last_scale != rescale(100));
+    last_scale = rescale(100);
 
-	if (rescale(dot_width) >= dot20_width) {
-	    scaled_dot_width = dot20_width;
-	    scaled_dot_height = dot20_height;
-	    scaled_dot_bits = dot20_bits;
-	    scaled_no_dot_width = no_dot20_width;
-	    scaled_no_dot_height = no_dot20_height;
-	    scaled_no_dot_bits = no_dot20_bits;
-	} else if (rescale(dot_width) >= dot15_width) {
-	    scaled_dot_width = dot15_width;
-	    scaled_dot_height = dot15_height;
-	    scaled_dot_bits = dot15_bits;
-	    scaled_no_dot_width = no_dot15_width;
-	    scaled_no_dot_height = no_dot15_height;
-	    scaled_no_dot_bits = no_dot15_bits;
-	} else {
-	    scaled_dot_width = dot_width;
-	    scaled_dot_height = dot_height;
-	    scaled_dot_bits = dot_bits;
-	    scaled_no_dot_width = no_dot_width;
-	    scaled_no_dot_height = no_dot_height;
-	    scaled_no_dot_bits = no_dot_bits;
-	}
+    /* Set up the margins. */
+    char *margin_resources = scale_margins(last_scale);
+    XrmDatabase dd = XrmGetStringDatabase(margin_resources);
+    XrmMergeDatabases(dd, &rdb);
+    Free(margin_resources);
 
-	if (rescale(diamond_width) >= diamond20_width) {
-	    scaled_diamond_width = diamond20_width;
-	    scaled_diamond_height = diamond20_height;
-	    scaled_diamond_bits = diamond20_bits;
-	    scaled_no_diamond_width = no_diamond20_width;
-	    scaled_no_diamond_height = no_diamond20_height;
-	    scaled_no_diamond_bits = no_diamond20_bits;
-	} else if (rescale(diamond_width) >= diamond15_width) {
-	    scaled_diamond_width = diamond15_width;
-	    scaled_diamond_height = diamond15_height;
-	    scaled_diamond_bits = diamond15_bits;
-	    scaled_no_diamond_width = no_diamond15_width;
-	    scaled_no_diamond_height = no_diamond15_height;
-	    scaled_no_diamond_bits = no_diamond15_bits;
-	} else {
-	    scaled_diamond_width = diamond_width;
-	    scaled_diamond_height = diamond_height;
-	    scaled_diamond_bits = diamond_bits;
-	    scaled_no_diamond_width = no_diamond_width;
-	    scaled_no_diamond_height = no_diamond_height;
-	    scaled_no_diamond_bits = no_diamond_bits;
-	}
+    /* Figure out which bitmaps to use. */
+    if (rescale(locked_width) >= locked20_width) {
+	scaled_locked_width = locked20_width;
+	scaled_locked_height = locked20_height;
+	scaled_locked_bits = locked20_bits;
+	scaled_unlocked_width = unlocked20_width;
+	scaled_unlocked_height = unlocked20_height;
+	scaled_unlocked_bits = unlocked20_bits;
+    } else if (rescale(locked_width) >= locked15_width) {
+	scaled_locked_width = locked15_width;
+	scaled_locked_height = locked15_height;
+	scaled_locked_bits = locked15_bits;
+	scaled_unlocked_width = unlocked15_width;
+	scaled_unlocked_height = unlocked15_height;
+	scaled_unlocked_bits = unlocked15_bits;
+    } else {
+	scaled_locked_width = locked_width;
+	scaled_locked_height = locked_height;
+	scaled_locked_bits = locked_bits;
+	scaled_unlocked_width = unlocked_width;
+	scaled_unlocked_height = unlocked_height;
+	scaled_unlocked_bits = unlocked_bits;
+    }
 
-	if (rescale(ky_width) >= ky20_width) {
-	    scaled_ky_width = ky20_width;
-	    scaled_ky_height = ky20_height;
-	    scaled_ky_bits = ky20_bits;
-	} else if (rescale(ky_width) >= ky15_width) {
-	    scaled_ky_width = ky15_width;
-	    scaled_ky_height = ky15_height;
-	    scaled_ky_bits = ky15_bits;
-	} else {
-	    scaled_ky_width = ky_width;
-	    scaled_ky_height = ky_height;
-	    scaled_ky_bits = ky_bits;
-	}
+    if (rescale(dot_width) >= dot20_width) {
+	scaled_dot_width = dot20_width;
+	scaled_dot_height = dot20_height;
+	scaled_dot_bits = dot20_bits;
+	scaled_no_dot_width = no_dot20_width;
+	scaled_no_dot_height = no_dot20_height;
+	scaled_no_dot_bits = no_dot20_bits;
+    } else if (rescale(dot_width) >= dot15_width) {
+	scaled_dot_width = dot15_width;
+	scaled_dot_height = dot15_height;
+	scaled_dot_bits = dot15_bits;
+	scaled_no_dot_width = no_dot15_width;
+	scaled_no_dot_height = no_dot15_height;
+	scaled_no_dot_bits = no_dot15_bits;
+    } else {
+	scaled_dot_width = dot_width;
+	scaled_dot_height = dot_height;
+	scaled_dot_bits = dot_bits;
+	scaled_no_dot_width = no_dot_width;
+	scaled_no_dot_height = no_dot_height;
+	scaled_no_dot_bits = no_dot_bits;
+    }
 
-	if (rescale(arrow_width) >= arrow20_width) {
-	    scaled_arrow_width = arrow20_width;
-	    scaled_arrow_height = arrow20_height;
-	    scaled_arrow_bits = arrow20_bits;
-	} else if (rescale(arrow_width) >= arrow15_width) {
-	    scaled_arrow_width = arrow15_width;
-	    scaled_arrow_height = arrow15_height;
-	    scaled_arrow_bits = arrow15_bits;
-	} else {
-	    scaled_arrow_width = arrow_width;
-	    scaled_arrow_height = arrow_height;
-	    scaled_arrow_bits = arrow_bits;
-	}
+    if (rescale(diamond_width) >= diamond20_width) {
+	scaled_diamond_width = diamond20_width;
+	scaled_diamond_height = diamond20_height;
+	scaled_diamond_bits = diamond20_bits;
+	scaled_no_diamond_width = no_diamond20_width;
+	scaled_no_diamond_height = no_diamond20_height;
+	scaled_no_diamond_bits = no_diamond20_bits;
+    } else if (rescale(diamond_width) >= diamond15_width) {
+	scaled_diamond_width = diamond15_width;
+	scaled_diamond_height = diamond15_height;
+	scaled_diamond_bits = diamond15_bits;
+	scaled_no_diamond_width = no_diamond15_width;
+	scaled_no_diamond_height = no_diamond15_height;
+	scaled_no_diamond_bits = no_diamond15_bits;
+    } else {
+	scaled_diamond_width = diamond_width;
+	scaled_diamond_height = diamond_height;
+	scaled_diamond_bits = diamond_bits;
+	scaled_no_diamond_width = no_diamond_width;
+	scaled_no_diamond_height = no_diamond_height;
+	scaled_no_diamond_bits = no_diamond_bits;
+    }
 
-	/* Create bitmaps. */
+    if (rescale(ky_width) >= ky20_width) {
+	scaled_ky_width = ky20_width;
+	scaled_ky_height = ky20_height;
+	scaled_ky_bits = ky20_bits;
+    } else if (rescale(ky_width) >= ky15_width) {
+	scaled_ky_width = ky15_width;
+	scaled_ky_height = ky15_height;
+	scaled_ky_bits = ky15_bits;
+    } else {
+	scaled_ky_width = ky_width;
+	scaled_ky_height = ky_height;
+	scaled_ky_bits = ky_bits;
+    }
+
+    if (rescale(arrow_width) >= arrow20_width) {
+	scaled_arrow_width = arrow20_width;
+	scaled_arrow_height = arrow20_height;
+	scaled_arrow_bits = arrow20_bits;
+    } else if (rescale(arrow_width) >= arrow15_width) {
+	scaled_arrow_width = arrow15_width;
+	scaled_arrow_height = arrow15_height;
+	scaled_arrow_bits = arrow15_bits;
+    } else {
+	scaled_arrow_width = arrow_width;
+	scaled_arrow_height = arrow_height;
+	scaled_arrow_bits = arrow_bits;
+    }
+
+    if (rescaling) {
+	XFreePixmap(display, dot);
+	XFreePixmap(display, no_dot);
+	XFreePixmap(display, arrow);
+	XFreePixmap(display, diamond);
+	XFreePixmap(display, no_diamond);
+	XFreePixmap(display, null);
+    }
+
+    /* Create bitmaps. */
+    if (rescaling || !ever) {
 	dot = XCreateBitmapFromData(display, root_window,
 		(char *)scaled_dot_bits, scaled_dot_width, scaled_dot_height);
 	no_dot = XCreateBitmapFromData(display, root_window,
@@ -535,19 +694,70 @@ menubar_init(Widget container, Dimension overall_width, Dimension current_width)
 		(char *)scaled_no_diamond_bits, scaled_no_diamond_width,
 		scaled_no_diamond_height);
 	null = XCreateBitmapFromData(display, root_window,
-		(char *) null_bits, null_width, null_height);
-
-	ever = true;
+		(char *)null_bits, null_width, null_height);
     }
+
+    ever = true;
 
     height = menubar_qheight(current_width);
     mb_old = menubar_buttons;
     menubar_buttons = (height != 0);
+    bool regen = force_regen || (mb_old != menubar_buttons);
+    Widget menu_bar = XtNameToWidget(container, nMENUBAR);
+    if (force_regen) {
+	if (menu_bar != NULL) {
+	    XtDestroyWidget(menu_bar);
+	    if (menu_parent == menu_bar) {
+		menu_parent = NULL;
+	    }
+	    menu_bar = NULL;
+	}
+	if (font_menu_root != NULL) {
+	    font_menu_root->menu_shell = NULL;
+	}
+	for (unsigned int i = 0; i < array_count(menu_names); i++) {
+	    Widget w = find_widget(menu_names[i]);
+	    if (w != NULL) {
+		XtDestroyWidget(w);
+	    }
+	}
+	for (unsigned int i = 0; i < array_count(dialogs); i++) {
+	    Widget w = find_dialog(dialogs[i].name);
+	    if (w != NULL) {
+		dstate_t dstate = NULL;
+		bool popped_up = false;
+
+		if (dialogs[i].fctx != NULL) {
+		    if ((popped_up = form_popped_up(dialogs[i].fctx))) {
+			/* Save the text and location of the form. */
+			dstate = save_dstate(form_dctx(dialogs[i].fctx));
+		    }
+		}
+
+		/* Destroy the form. */
+		XtDestroyWidget(w);
+
+		if (popped_up) {
+		    /* Re-create the form. */
+		    (*dialogs[i].invoke)(NULL, NULL, NULL);
+		    w = find_dialog(dialogs[i].name);
+		    if (w != NULL) {
+			restore_dstate(dstate, form_dctx(dialogs[i].fctx));
+		    }
+		    free_dstate(dstate);
+		}
+	    }
+	}
+	memset(toggle_widget, 0, sizeof(toggle_widget));
+	st_changed(ST_RESCALE, true);
+	menu_parent = NULL;
+    }
+
     if (menubar_buttons) {
 	if (menu_bar == NULL) {
 	    /* Create the menu bar. */
 	    menu_bar = XtVaCreateManagedWidget(
-		    "menuBarContainer", huskWidgetClass, container,
+		    nMENUBAR, huskWidgetClass, container,
 		    XtNborderWidth, MENU_BORDER,
 		    XtNwidth, overall_width - 2 * MENU_BORDER,
 		    XtNheight, height - 2 * MENU_BORDER,
@@ -571,25 +781,27 @@ menubar_init(Widget container, Dimension overall_width, Dimension current_width)
 
     /* "File..." menu */
 
-    file_menu_init(mb_old != menubar_buttons, LEFT_MARGIN, TOP_MARGIN);
+    file_menu_init(regen, LEFT_MARGIN, TOP_MARGIN);
 
     /* "Options..." menu */
 
-    options_menu_init(mb_old != menubar_buttons,
-	    BUTTON_X(file_menu != NULL),
+    bool file_menu_exists = (find_widget(mFILE) != NULL);
+    options_menu_init(regen,
+	    BUTTON_X(file_menu_exists),
 	    TOP_MARGIN);
 
     /* "Connect..." menu */
 
+    bool options_menu_exists = find_widget(mOPTIONS) != NULL;
     if (!appres.reconnect)
-	connect_menu_init(mb_old != menubar_buttons,
-		BUTTON_X((file_menu != NULL) + (options_menu != NULL)),
+	connect_menu_init(regen,
+		BUTTON_X(file_menu_exists + options_menu_exists),
 		TOP_MARGIN);
 
     /* "Macros..." menu */
 
-    macros_menu_init(mb_old != menubar_buttons,
-	    BUTTON_X((file_menu != NULL) + (options_menu != NULL)),
+    macros_menu_init(regen,
+	    BUTTON_X(file_menu_exists + options_menu_exists),
 	    TOP_MARGIN);
 
     /* TLS icon */
@@ -614,6 +826,9 @@ menubar_init(Widget container, Dimension overall_width, Dimension current_width)
 static void
 menubar_secure(bool ignored _is_unused)
 {
+    Widget locked_icon = find_widget(nLOCKED);
+    Widget unlocked_icon = find_widget(nUNLOCKED);
+    Widget unverified_icon = find_widget(nUNVERIFIED);
     if (locked_icon != NULL) {
 	if (CONNECTED) {
 	    if (net_secure_connection()) {
@@ -639,10 +854,9 @@ menubar_secure(bool ignored _is_unused)
 static void
 menubar_fullscreen(bool ignored _is_unused)
 {
-    if (fullscreen_button != NULL) {
-	XtVaSetValues(fullscreen_button,
-		XtNleftBitmap, fullscreen? dot: (Pixmap)NULL,
-		NULL);
+    Widget b;
+    if ((b = find_widget(pFULLSCREEN)) != NULL) {
+	XtVaSetValues(b, XtNleftBitmap, fullscreen? dot: (Pixmap)NULL, NULL);
     }
 }
 
@@ -657,33 +871,34 @@ static void
 menubar_connect(bool ignored _is_unused)
 {
     /* Set the disconnect button sensitivity. */
-    if (disconnect_button != NULL) {
-	XtVaSetValues(disconnect_button, XtNsensitive, PCONNECTED, NULL);
+    Widget b = find_widget(pDISCONNECT);
+    if (b != NULL) {
+	XtVaSetValues(b, XtNsensitive, PCONNECTED, NULL);
     }
 
     /* Set up the exit button, either with a pullright or a callback. */
-    if (exit_button != NULL) {
+    if ((b = find_widget(pEXIT)) != NULL) {
 	if (PCONNECTED) {
 	    /* Remove the immediate callback. */
 	    if (n_bye) {
-		XtRemoveCallback(exit_button, XtNcallback, Bye, NULL);
+		XtRemoveCallback(b, XtNcallback, Bye, NULL);
 		n_bye--;
 	    }
 
 	    /* Set pullright for extra confirmation. */
-	    XtVaSetValues(exit_button,
+	    XtVaSetValues(b,
 		    XtNrightBitmap, arrow,
-		    XtNmenuName, "exitMenu",
+		    XtNmenuName, mEXIT,
 		    NULL);
 	} else {
 	    /* Install the immediate callback. */
 	    if (!n_bye) {
-		XtAddCallback(exit_button, XtNcallback, Bye, NULL);
+		XtAddCallback(b, XtNcallback, Bye, NULL);
 		n_bye++;
 	    }
 
 	    /* Remove the pullright. */
-	    XtVaSetValues(exit_button,
+	    XtVaSetValues(b,
 		    XtNrightBitmap, NULL,
 		    XtNmenuName, NULL,
 		    NULL);
@@ -691,46 +906,58 @@ menubar_connect(bool ignored _is_unused)
     }
 
     /* Set up the connect menu. */
-    if (!appres.reconnect && connect_menu != NULL) {
-	if (PCONNECTED && connect_button != NULL) {
-	    XtUnmapWidget(connect_button);
+    bool file_menu_exists = (find_widget(mFILE) != NULL);
+    bool options_menu_exists = find_widget(mOPTIONS) != NULL;
+    if (!appres.reconnect && find_widget(mHOST) != NULL) {
+	Widget b;
+	if (PCONNECTED && (b = find_widget(nCONNECT)) != NULL) {
+	    XtUnmapWidget(b);
 	} else {
 	    connect_menu_init(true,
-		    BUTTON_X((file_menu != NULL) + (options_menu != NULL)),
+		    BUTTON_X(file_menu_exists + options_menu_exists),
 		    TOP_MARGIN);
 	    if (menubar_buttons) {
-		XtMapWidget(connect_button);
+		XtMapWidget(find_widget(nCONNECT));
 	    }
 	}
     }
 
     /* Set up the macros menu. */
     macros_menu_init(true,
-	    BUTTON_X((file_menu != NULL) + (options_menu != NULL)),
+	    BUTTON_X(file_menu_exists + options_menu_exists),
 	    TOP_MARGIN);
 
     /* Set up the various option buttons. */
-    if (ft_button != NULL) {
-	XtVaSetValues(ft_button, XtNsensitive, IN_3270, NULL);
+    if ((b = find_widget(pFT)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, IN_3270, NULL);
     }
-    if (printer_button != NULL) {
-	XtVaSetValues(printer_button, XtNsensitive, IN_3270, NULL);
+    if ((b = find_widget(pPRINTER)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, IN_3270, NULL);
     }
-    if (assoc_button != NULL) {
-	XtVaSetValues(assoc_button, XtNsensitive,
+    if ((b = find_widget(pASSOC)) != NULL) {
+	XtVaSetValues(b, XtNsensitive,
 		!pr3287_session_running() && IN_3270 && IN_TN3270E,
 		NULL);
     }
-    if (lu_button != NULL) {
-	XtVaSetValues(lu_button, XtNsensitive,
+    if ((b = find_widget(pLU)) != NULL) {
+	XtVaSetValues(b, XtNsensitive,
 	    !pr3287_session_running() && IN_3270,
 	    NULL);
     }
-    if (linemode_button != NULL) {
-	XtVaSetValues(linemode_button, XtNsensitive, IN_NVT, NULL);
+    if ((b = find_widget(pSAVE_INPUT)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, IN_3270, NULL);
     }
-    if (charmode_button != NULL) {
-	XtVaSetValues(charmode_button, XtNsensitive, IN_NVT, NULL);
+    if ((b = find_widget(pRESTORE_INPUT)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, IN_3270, NULL);
+    }
+    if ((b = find_widget(pLINEMODE)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, IN_NVT, NULL);
+    }
+    if ((b = find_widget(pCHARMODE)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, IN_NVT, NULL);
+    }
+    if ((b = find_widget(pIDLE)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, IN_3270, NULL);
     }
     if (toggle_widget[LINE_WRAP].w[0] != NULL) {
 	XtVaSetValues(toggle_widget[LINE_WRAP].w[0],
@@ -742,17 +969,17 @@ menubar_connect(bool ignored _is_unused)
 		XtNsensitive, IN_NVT,
 		NULL);
     }
-    if (models_option != NULL) {
-	XtVaSetValues(models_option, XtNsensitive, !PCONNECTED, NULL);
+    if ((b = find_widget(pMODELS)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, !PCONNECTED && screen_safe_to_reconfigure(), NULL);
     }
-    if (extended_button != NULL) {
-	XtVaSetValues(extended_button, XtNsensitive, !PCONNECTED, NULL);
+    if ((b = find_widget(pEXTENDED)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, !PCONNECTED && screen_safe_to_reconfigure(), NULL);
     }
-    if (m3278_button != NULL) {
-	XtVaSetValues(m3278_button, XtNsensitive, !PCONNECTED, NULL);
+    if ((b = find_widget(pM3278)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, !PCONNECTED, NULL);
     }
-    if (m3279_button != NULL) {
-	XtVaSetValues(m3279_button, XtNsensitive, !PCONNECTED, NULL);
+    if ((b = find_widget(pM3279)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, !PCONNECTED, NULL);
     }
 
     menubar_secure(false);
@@ -762,31 +989,24 @@ menubar_connect(bool ignored _is_unused)
 static void
 menubar_printer(bool printer_on)
 {
-    if (assoc_button != NULL) {
-	XtVaSetValues(assoc_button, XtNsensitive,
-		!printer_on && IN_3270 && IN_TN3270E,
-		NULL);
+    Widget b;
+    if ((b = find_widget(pASSOC)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, !printer_on && IN_3270 && IN_TN3270E, NULL);
     }
-    if (lu_button != NULL) {
-	XtVaSetValues(lu_button, XtNsensitive,
-		!printer_on && IN_3270,
-		NULL);
+    if ((b = find_widget(pLU)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, !printer_on && IN_3270, NULL);
     }
-    if (printer_off_button != NULL) {
-	XtVaSetValues(printer_off_button,
-		XtNsensitive, printer_on,
-		NULL);
+    if ((b = find_widget(pPRINTER_OFF)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, printer_on, NULL);
     }
 }
 
 void
 menubar_keypad_changed(void)
 {
-    if (keypad_option_button != NULL) {
-	XtVaSetValues(keypad_option_button,
-		XtNleftBitmap,
-		    xappres.keypad_on || keypad_popped ? dot : None,
-		NULL);
+    Widget b = find_widget(pKEYPAD_TOGGLE);
+    if (b != NULL) {
+	XtVaSetValues(b, XtNleftBitmap, xappres.keypad_on || keypad_popped ? dot : None, NULL);
     }
 }
 
@@ -794,35 +1014,30 @@ menubar_keypad_changed(void)
 static void
 menubar_in3270(bool in3270)
 {
-    if (ft_button != NULL) {
-	XtVaSetValues(ft_button, XtNsensitive, IN_3270, NULL);
+    Widget b;
+    if ((b = find_widget(pFT)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, IN_3270, NULL);
     }
-    if (printer_button != NULL) {
-	XtVaSetValues(printer_button, XtNsensitive, IN_3270, NULL);
+    if ((b = find_widget(pPRINTER)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, IN_3270, NULL);
     }
-    if (assoc_button != NULL) {
-	XtVaSetValues(assoc_button,
-		XtNsensitive, !pr3287_session_running() && IN_3270 &&
-		    IN_TN3270E,
-		NULL);
+    if ((b = find_widget(pASSOC)) != NULL) {
+	XtVaSetValues(b,
+		XtNsensitive, !pr3287_session_running() && IN_3270 && IN_TN3270E, NULL);
     }
-    if (lu_button != NULL) {
-	XtVaSetValues(lu_button,
-		XtNsensitive, !pr3287_session_running() && IN_3270,
-		NULL);
+    if ((b = find_widget(pLU)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, !pr3287_session_running() && IN_3270, NULL);
     }
-    if (linemode_button != NULL) {
-	XtVaSetValues(linemode_button,
+    if ((b = find_widget(pLINEMODE)) != NULL) {
+	XtVaSetValues(b,
 		XtNsensitive, !in3270,
-		XtNleftBitmap, in3270? no_diamond:
-				       (linemode? diamond: no_diamond),
+		XtNleftBitmap, in3270? no_diamond: (linemode? diamond: no_diamond),
 		NULL);
     }
-    if (charmode_button != NULL) {
-	XtVaSetValues(charmode_button,
+    if ((b = find_widget(pCHARMODE)) != NULL) {
+	XtVaSetValues(b,
 		XtNsensitive, !in3270,
-		XtNleftBitmap, in3270? no_diamond:
-				       (linemode? no_diamond: diamond),
+		XtNleftBitmap, in3270? no_diamond: (linemode? no_diamond: diamond),
 		NULL);
     }
     if (toggle_widget[LINE_WRAP].w[0] != NULL) {
@@ -835,14 +1050,14 @@ menubar_in3270(bool in3270)
 		XtNsensitive, !in3270,
 		NULL);
     }
-    if (idle_button != NULL) {
-	XtVaSetValues(idle_button, XtNsensitive, in3270, NULL);
+    if ((b = find_widget(pIDLE)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, in3270, NULL);
     }
-    if (save_input_button != NULL) {
-	XtVaSetValues(save_input_button, XtNsensitive, in3270, NULL);
+    if ((b = find_widget(pSAVE_INPUT)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, in3270, NULL);
     }
-    if (restore_input_button != NULL) {
-	XtVaSetValues(restore_input_button, XtNsensitive, in3270, NULL);
+    if ((b = find_widget(pRESTORE_INPUT)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, in3270, NULL);
     }
 }
 
@@ -850,13 +1065,14 @@ menubar_in3270(bool in3270)
 static void
 menubar_linemode(bool in_linemode)
 {
-    if (linemode_button != NULL) {
-	XtVaSetValues(linemode_button,
+    Widget b;
+    if ((b = find_widget(pLINEMODE)) != NULL) {
+	XtVaSetValues(b,
 		XtNleftBitmap, in_linemode ? diamond : no_diamond,
 		NULL);
     }
-    if (charmode_button != NULL) {
-	XtVaSetValues(charmode_button,
+    if ((b = find_widget(pCHARMODE)) != NULL) {
+	XtVaSetValues(b,
 		XtNleftBitmap, in_linemode ? no_diamond : diamond,
 		NULL);
     }
@@ -866,15 +1082,15 @@ menubar_linemode(bool in_linemode)
 void
 menubar_as_set(bool sensitive)
 {
-    if (script_abort_button != NULL) {
-	XtVaSetValues(script_abort_button, XtNsensitive, sensitive, NULL);
+    Widget b;
+    if ((b = find_widget(pSCRIPT_ABORT)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, sensitive, NULL);
     }
 }
 
 /*
  * "File..." menu
  */
-static Widget save_shell = (Widget) NULL;
 
 /* Called from "Exit x3270" button on "File..." menu */
 static void
@@ -935,14 +1151,20 @@ static void
 save_button_callback(Widget w _is_unused, XtPointer client_data,
 	XtPointer call_data _is_unused)
 {
-    char *s;
-
-    s = XawDialogGetValueString((Widget)client_data);
+    char *s = XawDialogGetValueString((Widget)client_data);
     if (!s || !*s) {
 	return;
     }
-    if (save_options(s)) {
-	XtPopdown(save_shell);
+
+    char *error = save_options(s);
+    Widget d = find_dialog(dSAVE);
+    assert(d != NULL);
+
+    if (error == NULL) {
+	XtPopdown(d);
+    } else {
+	popup_a_transient_error(error, d);
+	Free(error);
     }
 }
 
@@ -956,19 +1178,63 @@ do_help(Widget w _is_unused, XtPointer client_data _is_unused,
 }
 #endif /*]*/
 
+/**
+ * @brief Find the fctx for a dialog, given its name.
+ *
+ * @param[in] name	Name of the dialog
+ * 
+ * @returns address of its fctx
+ */
+static fctx_t *
+find_fctx(const char *name)
+{
+    for (unsigned i = 0; i < array_count(dialogs); i++) {
+	if (!strcmp(name, dialogs[i].name)) {
+	    return &dialogs[i].fctx;
+	}
+    }
+    assert(false);
+    return NULL;
+}
+
 /* Called from the "Save Options in File" button on the "File..." menu */
 static void
 do_save_options(Widget w _is_unused, XtPointer client_data _is_unused,
 	XtPointer call_data _is_unused)
 {
-    if (save_shell == NULL) {
-	save_shell = create_form_popup("SaveOptions", save_button_callback,
-		NULL, FORM_NO_WHITE);
+    Widget d = find_dialog(dSAVE);
+    if (d == NULL) {
+	d = create_form_popup(dSAVE, save_button_callback, NULL, FORM_NO_WHITE, find_fctx(dSAVE));
     }
-    XtVaSetValues(XtNameToWidget(save_shell, ObjDialog),
-	    XtNvalue, profile_name,
-	    NULL);
-    popup_popup(save_shell, XtGrabExclusive);
+    XtVaSetValues(XtNameToWidget(d, ObjDialog), XtNvalue, profile_name, NULL);
+    popup_popup(d, XtGrabExclusive);
+}
+
+/**
+ * @brief Save the changed options.
+ *
+ * @param[in] ia	Action origin
+ * @param[in] argc	Argument count
+ * @param[in] argv	Arguments
+ *
+ * @return True for success, false for failure
+ */
+static bool
+Save_action(ia_t ia, unsigned argc, const char **argv)
+{
+    char *error;
+
+    action_debug(AnSave, ia, argc, argv);
+    if (check_argc(AnSave, argc, 0, 1) < 0) {
+	return false;
+    }
+    error = save_options((argc > 0)? argv[0]: NULL);
+    if (error != NULL) {
+	popup_an_error(AnSave "(): %s", error);
+	Free(error);
+	return false;
+    }
+    return true;
 }
 
 /* Called from the "Save Input" button on the "File..." menu */
@@ -1025,7 +1291,7 @@ cond_space(Widget menu, bool *spaced)
 {
     if (spaced != NULL && !*spaced) {
 	XtVaCreateManagedWidget(
-		"space", cmeLineObjectClass, menu,
+		nSPACE, cmeLineObjectClass, menu,
 		NULL);
 	*spaced = true;
     }
@@ -1077,6 +1343,43 @@ popup_ft(Widget w _is_unused, XtPointer call_parms _is_unused,
     ft_gui_popup_ft();
 }
 
+/**
+ * @brief One of the main menus popped up, remove its label if this is from a button.
+ *
+ * @param[in,out] w		Menu that popped up
+ * @param[in] call_parms	Unused
+ * @param[in] call_data		Unused
+ */
+static void
+mm_popup(Widget w, XtPointer call_parms _is_unused, XtPointer call_data _is_unused)
+{
+    if (!menu_popup_from_ctrl_click) {
+	/* From a menu button, remove the menu label and the line under it. */
+	Widget label = XtNameToWidget(w, "menuLabel");
+	if (label != NULL) {
+	    XtUnmanageChild(label);
+	}
+	Widget line = XtNameToWidget(w, nTITLESPACE);
+	if (line != NULL) {
+	    XtUnmanageChild(line);
+	}
+    }
+}
+
+/**
+ * @brief One of the main menus popped down, reset the from-ctrl-click pop-up state.
+ *
+ * @param[in,out] w		Unused
+ * @param[in] call_parms	Unused
+ * @param[in] call_data		Unused
+ */
+static void
+mm_popdown(Widget w _is_unused, XtPointer call_parms _is_unused,
+        XtPointer call_data _is_unused)
+{
+    menu_popup_from_ctrl_click = false;
+}
+
 static void
 file_menu_init(bool regen, Dimension x, Dimension y)
 {
@@ -1084,6 +1387,7 @@ file_menu_init(bool regen, Dimension x, Dimension y)
     bool spaced = false;
     bool any = false;
 
+    Widget file_menu = find_widget(mFILE);
     if (regen && (file_menu != NULL)) {
 	XtDestroyWidget(file_menu);
 	file_menu = NULL;
@@ -1092,32 +1396,26 @@ file_menu_init(bool regen, Dimension x, Dimension y)
 	return;
     }
 
-    file_menu = XtVaCreatePopupShell(
-	    "fileMenu", complexMenuWidgetClass, menu_parent,
-	    menubar_buttons? XtNlabel: NULL, NULL,
-	    NULL);
-    if (!menubar_buttons) {
-	XtVaCreateManagedWidget("space", cmeLineObjectClass,
-		file_menu, NULL);
-    }
+    file_menu = XtVaCreatePopupShell(mFILE, complexMenuWidgetClass, menu_parent, NULL);
+    XtVaCreateManagedWidget(nTITLESPACE, cmeLineObjectClass, file_menu, NULL);
+    XtAddCallback(file_menu, XtNpopupCallback, mm_popup, NULL);
+    XtAddCallback(file_menu, XtNpopdownCallback, mm_popdown, NULL);
 
     /* Online help */
 #if defined(HAVE_START) /*[*/
-    if (!item_suppressed(file_menu, "helpOption")) {
-	w = add_menu_itemv("helpOption", file_menu,
-		do_help, NULL, &spaced,
+    if (!item_suppressed(file_menu, nHELP)) {
+	w = add_menu_itemv(nHELP, file_menu,
+		do_help, NULL, NULL,
 		NULL);
 	any |= (w != NULL);
     }
 #endif /*]*/
 
     /* About x3270... */
-    if (!item_suppressed(file_menu, "aboutOption")) {
+    if (!item_suppressed(file_menu, nABOUT)) {
 	bool any_about = false;
 
-	w = XtVaCreatePopupShell(
-		"aboutMenu", complexMenuWidgetClass, file_menu,
-		NULL);
+	w = XtVaCreatePopupShell(mABOUT, complexMenuWidgetClass, file_menu, NULL);
 	any_about |= add_menu_itemv("aboutCopyright", w,
 		show_about_copyright, NULL, NULL, NULL) != NULL;
 	any_about |= add_menu_itemv("aboutConfig", w,
@@ -1126,9 +1424,9 @@ file_menu_init(bool regen, Dimension x, Dimension y)
 		show_about_status, NULL, NULL, NULL) != NULL;
 	if (any_about) {
 	    XtVaCreateManagedWidget(
-		    "aboutOption", cmeBSBObjectClass, file_menu,
+		    nABOUT, cmeBSBObjectClass, file_menu,
 		    XtNrightBitmap, arrow,
-		    XtNmenuName, "aboutMenu",
+		    XtNmenuName, mABOUT,
 		    NULL);
 	    any = true;
 	} else {
@@ -1139,26 +1437,26 @@ file_menu_init(bool regen, Dimension x, Dimension y)
     /* File Transfer */
     if (!appres.secure) {
 	spaced = false;
-	ft_button = add_menu_itemv("ftOption", file_menu,
+	w = add_menu_itemv(nFT, file_menu,
 		popup_ft, NULL, &spaced,
 		XtNsensitive, IN_3270,
 		NULL);
-	any |= (ft_button != NULL);
+	any |= (w != NULL);
     }
 
     /* Printer start/stop */
-    if (!item_suppressed(file_menu, "printerOption")) {
+    if (!item_suppressed(file_menu, nPRINTER)) {
 	w = XtVaCreatePopupShell(
-		"printerMenu", complexMenuWidgetClass, menu_parent,
+		mPRINTER, complexMenuWidgetClass, menu_parent,
 		NULL);
-	assoc_button = add_menu_itemv("assocButton", w,
+	Widget assoc_button = add_menu_itemv(nASSOC, w,
 		do_printer, NULL, NULL,
 		XtNsensitive, IN_3270 && IN_TN3270E,
 		NULL);
-	lu_button = add_menu_itemv("luButton", w,
+	Widget lu_button = add_menu_itemv(nLU, w,
 		do_printer, "lu", NULL,
 		NULL);
-	printer_off_button = add_menu_itemv("printerOffButton", w,
+	Widget printer_off_button = add_menu_itemv(nPRINTER_OFF, w,
 		do_printer, "off", NULL,
 		XtNsensitive, pr3287_session_running(),
 		NULL);
@@ -1166,13 +1464,13 @@ file_menu_init(bool regen, Dimension x, Dimension y)
 	if (assoc_button != NULL || lu_button != NULL ||
 		printer_off_button != NULL) {
 	    XtCreateManagedWidget(
-		    "space", cmeLineObjectClass, file_menu,
+		    nSPACE, cmeLineObjectClass, file_menu,
 		    NULL, 0);
-	    printer_button = XtVaCreateManagedWidget(
-		    "printerOption", cmeBSBObjectClass, file_menu,
+	    (void) XtVaCreateManagedWidget(
+		    nPRINTER, cmeBSBObjectClass, file_menu,
 		    XtNsensitive, IN_3270,
 		    XtNrightBitmap, arrow,
-		    XtNmenuName, "printerMenu",
+		    XtNmenuName, mPRINTER,
 		    NULL);
 	    any = true;
 	} else {
@@ -1227,12 +1525,12 @@ file_menu_init(bool regen, Dimension x, Dimension y)
     /* Save/restore input. */
     spaced = false;
     if (!appres.secure) {
-	save_input_button = add_menu_itemv("saveInputOption", file_menu,
+	Widget save_input_button = add_menu_itemv(nSAVE_INPUT, file_menu,
 		do_save_input, NULL, &spaced,
 		XtNsensitive, IN_3270,
 		NULL);
 	any |= (save_input_button != NULL);
-	restore_input_button = add_menu_itemv("restoreInputOption", file_menu,
+	Widget restore_input_button = add_menu_itemv(nRESTORE_INPUT, file_menu,
 		do_restore_input, NULL, &spaced,
 		XtNsensitive, IN_3270,
 		NULL);
@@ -1241,44 +1539,42 @@ file_menu_init(bool regen, Dimension x, Dimension y)
 
     /* Re-enable keyboard. */
     spaced = false;
-    reenable_button = add_menu_itemv("reenableKeyboardOption", file_menu,
+    any |= add_menu_itemv(nREENABLE, file_menu,
 	    reenable_keyboard_option, NULL, &spaced,
 	    XtNsensitive, keyboard_disabled(),
-	    NULL);
-    any |= (reenable_button != NULL);
+	    NULL) != NULL;
 
     /* Abort script */
     spaced = false;
-    script_abort_button = add_menu_itemv("abortScriptOption", file_menu,
+    any |= add_menu_itemv(nSCRIPT_ABORT, file_menu,
 	    script_abort_callback, NULL, &spaced,
 	    XtNsensitive, task_active(),
-	    NULL);
-    any |= (script_abort_button != NULL);
+	    NULL) != NULL;
 
     /* Disconnect */
     spaced = false;
-    disconnect_button = add_menu_itemv("disconnectOption", file_menu,
+    any |= add_menu_itemv(nDISCONNECT, file_menu,
 	    disconnect, NULL, &spaced,
 	    XtNsensitive, PCONNECTED,
-	    NULL);
-    any |= (disconnect_button != NULL);
+	    NULL) != NULL;
 
     /* Exit x3270 */
-    if (exit_menu != NULL) {
+    Widget exit_menu;
+    if ((exit_menu = find_widget(mEXIT)) != NULL) {
 	XtDestroyWidget(exit_menu);
     }
     exit_menu = XtVaCreatePopupShell(
-	    "exitMenu", complexMenuWidgetClass, menu_parent,
+	    mEXIT, complexMenuWidgetClass, menu_parent,
 	    NULL);
     /* exitReallyOption cannot be disabled */
     w = XtVaCreateManagedWidget(
 	    "exitReallyOption", cmeBSBObjectClass, exit_menu,
 	    NULL);
     XtAddCallback(w, XtNcallback, Bye, NULL);
-    exit_button = add_menu_itemv("exitOption", file_menu,
+    w = add_menu_itemv(nEXIT, file_menu,
 	    Bye, NULL, &spaced,
 	    NULL);
-    if (exit_button != NULL) {
+    if (w != NULL) {
 	n_bye = 1;
 	any = true;
     }
@@ -1292,7 +1588,7 @@ file_menu_init(bool regen, Dimension x, Dimension y)
 		    XtNy, y,
 		    XtNwidth, KEY_WIDTH,
 		    XtNheight, KEY_HEIGHT,
-		    XtNmenuName, "fileMenu",
+		    XtNmenuName, mFILE,
 		    NULL);
 	    }
     } else {
@@ -1304,8 +1600,6 @@ file_menu_init(bool regen, Dimension x, Dimension y)
 /*
  * "Connect..." menu
  */
-
-static Widget connect_shell = NULL;
 
 /* Called from each button on the "Connect..." menu */
 static void
@@ -1320,14 +1614,15 @@ static void
 connect_button_callback(Widget w _is_unused, XtPointer client_data,
 	XtPointer call_data _is_unused)
 {
-    char *s;
-
-    s = XawDialogGetValueString((Widget)client_data);
+    char *s = XawDialogGetValueString((Widget)client_data);
     if (!s || !*s) {
 	return;
     }
+
+    Widget d = find_dialog(dCONNECT);
+    assert(d != NULL);
     if (host_connect(s, IA_UI)) {
-	XtPopdown(connect_shell);
+	XtPopdown(d);
     } else {
 	/*
 	 * The error message already popped up. Make it a transient of the connect dialog.
@@ -1335,7 +1630,7 @@ connect_button_callback(Widget w _is_unused, XtPointer client_data,
 	 * and call popup_a_transient_error() instead, but there are too many popup_an_error() calls
 	 * in that path to make that easy.
 	 */
-	XSetTransientForHint(display, XtWindow(error_shell()), XtWindow(connect_shell));
+	XSetTransientForHint(display, XtWindow(error_shell()), XtWindow(d));
     }
 }
 
@@ -1344,11 +1639,11 @@ static void
 do_connect_popup(Widget w _is_unused, XtPointer client_data _is_unused,
     XtPointer call_data _is_unused)
 {
-    if (connect_shell == NULL) {
-	connect_shell = create_form_popup("Connect",
-		connect_button_callback, NULL, FORM_NO_CC);
+    Widget d = find_dialog(dCONNECT);
+    if (d == NULL) {
+	d = create_form_popup(dCONNECT, connect_button_callback, NULL, FORM_NO_CC, find_fctx(dCONNECT));
     }
-    popup_popup(connect_shell, XtGrabExclusive);
+    popup_popup(d, XtGrabExclusive);
 }
 
 /*
@@ -1368,12 +1663,13 @@ connect_menu_init(bool regen, Position x, Position y)
     static struct menu_hier *root = NULL;
     Widget recent_menu = NULL;
 
+    Widget connect_menu = find_widget(mHOST);
     if (regen && (connect_menu != NULL)) {
 	XtDestroyWidget(connect_menu);
 	connect_menu = NULL;
-	if (connect_button != NULL) {
-	    XtDestroyWidget(connect_button);
-	    connect_button = NULL;
+	Widget b;
+	if ((b = find_widget(nCONNECT)) != NULL) {
+	    XtDestroyWidget(b);
 	}
 	free_menu_hier(root);
 	root = NULL;
@@ -1383,14 +1679,15 @@ connect_menu_init(bool regen, Position x, Position y)
     }
 
     /* Create the menu */
-    root = (struct menu_hier *)XtCalloc(1, sizeof(struct menu_hier));
+    Replace(root, (struct menu_hier *)Calloc(1, sizeof(struct menu_hier)));
     root->menu_shell = connect_menu = XtVaCreatePopupShell(
-	    "hostMenu", complexMenuWidgetClass, menu_parent,
-	    menubar_buttons ? XtNlabel : NULL, NULL,
+	    mHOST, complexMenuWidgetClass, menu_parent,
+	    XtNtransientFor, toplevel,
 	    NULL);
-    if (!menubar_buttons) {
-	need_line = true;
-    }
+    need_line = true;
+    const char *line_name = nTITLESPACE;
+    XtAddCallback(connect_menu, XtNpopupCallback, mm_popup, NULL);
+    XtAddCallback(connect_menu, XtNpopdownCallback, mm_popdown, NULL);
 
     /* Walk the host list from the file to produce the host menu */
 
@@ -1411,15 +1708,15 @@ connect_menu_init(bool regen, Position x, Position y)
 	    n_recent++;
 	    if (n_recent == 1 && n_primary) {
 		recent_menu = XtVaCreatePopupShell(
-			"recentMenu", complexMenuWidgetClass,
+			mRECENT, complexMenuWidgetClass,
 			connect_menu, NULL);
 	    }
 	    break;
 	}
 	if ((need_line && !any_hosts) ||
 	    (n_primary > 0 && n_recent == 1)) {
-	    XtVaCreateManagedWidget("space",
-		    cmeLineObjectClass, connect_menu, NULL);
+	    XtVaCreateManagedWidget(line_name, cmeLineObjectClass, connect_menu, NULL);
+	    line_name = nSPACE;
 	}
 	any_hosts = true;
 	w = XtVaCreateManagedWidget(
@@ -1439,7 +1736,7 @@ connect_menu_init(bool regen, Position x, Position y)
 	XtVaCreateManagedWidget(
 		"recentOption", cmeBSBObjectClass, connect_menu,
 		XtNrightBitmap, arrow,
-		XtNmenuName, "recentMenu",
+		XtNmenuName, mRECENT,
 		NULL);
     }
     if (any_hosts) {
@@ -1450,9 +1747,8 @@ connect_menu_init(bool regen, Position x, Position y)
 
     if (!any_hosts || !xappres.no_other) {
 	if (need_line) {
-	    XtVaCreateManagedWidget("space",
-		    cmeLineObjectClass,
-		    connect_menu, NULL);
+	    XtVaCreateManagedWidget(line_name, cmeLineObjectClass, connect_menu, NULL);
+	    line_name = nSPACE;
 	}
 	w = XtVaCreateManagedWidget(
 		"otherHostOption", cmeBSBObjectClass, connect_menu,
@@ -1465,20 +1761,20 @@ connect_menu_init(bool regen, Position x, Position y)
     if (menubar_buttons) {
 	if (n_hosts) {
 	    /* Connect button pops up a menu. */
-	    connect_button = XtVaCreateManagedWidget(
-		    "connectMenuButton", menuButtonWidgetClass,
+	    (void) XtVaCreateManagedWidget(
+		    nCONNECT, menuButtonWidgetClass,
 		    menu_parent,
 		    XtNx, x,
 		    XtNy, y,
 		    XtNwidth, KEY_WIDTH,
 		    XtNheight, KEY_HEIGHT,
-		    XtNmenuName, "hostMenu",
+		    XtNmenuName, mHOST,
 		    XtNmappedWhenManaged, !PCONNECTED,
 		    NULL);
 	} else {
 	    /* Connect button pops up a dialog. */
-	    connect_button = XtVaCreateManagedWidget(
-		    "connectMenuButton", commandWidgetClass,
+	    w = XtVaCreateManagedWidget(
+		    nCONNECT, commandWidgetClass,
 		    menu_parent,
 		    XtNx, x,
 		    XtNy, y,
@@ -1486,8 +1782,7 @@ connect_menu_init(bool regen, Position x, Position y)
 		    XtNheight, KEY_HEIGHT,
 		    XtNmappedWhenManaged, !PCONNECTED,
 		    NULL);
-	    XtAddCallback(connect_button, XtNcallback,
-		    do_connect_popup, NULL);
+	    XtAddCallback(w, XtNcallback, do_connect_popup, NULL);
 	}
     }
 }
@@ -1507,18 +1802,18 @@ do_macro(Widget w _is_unused, XtPointer client_data, XtPointer call_data _is_unu
 static void
 macros_menu_init(bool regen, Position x, Position y)
 {
-    static Widget macros_menu;
     Widget w;
     struct macro_def *m;
     bool any = false;
     static struct menu_hier *root = NULL;
 
+    Widget macros_menu = find_widget(mMACROS);
     if (regen && (macros_menu != NULL)) {
 	XtDestroyWidget(macros_menu);
 	macros_menu = NULL;
-	if (macros_button != NULL) {
-	    XtDestroyWidget(macros_button);
-	    macros_button = NULL;
+	Widget b;
+	if ((b = find_widget(nMACROS)) != NULL) {
+	    XtDestroyWidget(b);
 	}
     }
     if (regen && root != NULL) {
@@ -1536,13 +1831,11 @@ macros_menu_init(bool regen, Position x, Position y)
 	if (!any) {
 	    /* Create the menu */
 	    root->menu_shell = macros_menu = XtVaCreatePopupShell(
-		    MACROS_MENU, complexMenuWidgetClass, menu_parent,
-		    menubar_buttons ? XtNlabel : NULL, NULL,
+		    mMACROS, complexMenuWidgetClass, menu_parent,
 		    NULL);
-	    if (!menubar_buttons) {
-		XtVaCreateManagedWidget("space",
-			cmeLineObjectClass, macros_menu, NULL);
-	    }
+	    XtVaCreateManagedWidget(nTITLESPACE, cmeLineObjectClass, macros_menu, NULL);
+	    XtAddCallback(macros_menu, XtNpopupCallback, mm_popup, NULL);
+	    XtAddCallback(macros_menu, XtNpopdownCallback, mm_popdown, NULL);
 	}
 	w = XtVaCreateManagedWidget(
 		m->name, cmeBSBObjectClass,
@@ -1555,14 +1848,14 @@ macros_menu_init(bool regen, Position x, Position y)
     /* Add the "Macros..." button itself to the menu_parent */
 
     if (any && menubar_buttons) {
-	macros_button = XtVaCreateManagedWidget(
-		"macrosMenuButton", menuButtonWidgetClass,
+	(void) XtVaCreateManagedWidget(
+		nMACROS, menuButtonWidgetClass,
 		menu_parent,
 		XtNx, x,
 		XtNy, y,
 		XtNwidth, KEY_WIDTH,
 		XtNheight, KEY_HEIGHT,
-		XtNmenuName, MACROS_MENU,
+		XtNmenuName, mMACROS,
 		NULL);
     }
 }
@@ -1599,13 +1892,14 @@ keypad_button_init(Position x, Position y)
     if (!menubar_buttons) {
 	return;
     }
+    Widget keypad_button = find_widget(nKEYPAD);
     if (keypad_button == NULL) {
 	Pixmap pixmap;
 
 	pixmap = XCreateBitmapFromData(display, root_window,
 		(char *)scaled_ky_bits, scaled_ky_width, scaled_ky_height);
 	keypad_button = XtVaCreateManagedWidget(
-		"keypadButton", commandWidgetClass, menu_parent,
+		nKEYPAD, commandWidgetClass, menu_parent,
 		XtNbitmap, pixmap,
 		XtNx, x,
 		XtNy, y,
@@ -1627,14 +1921,15 @@ tls_icon_init(Position x, Position y)
 	return;
     }
 
+    Widget locked_icon = find_widget(nLOCKED);
+    Widget unlocked_icon = find_widget(nUNLOCKED);
+    Widget unverified_icon = find_widget(nUNVERIFIED);
     if (locked_icon == NULL) {
-	Pixmap pixmap;
-
-	pixmap = XCreateBitmapFromData(display, root_window,
+	Pixmap pixmap = XCreateBitmapFromData(display, root_window,
 		(char *)scaled_locked_bits, scaled_locked_width,
 		scaled_locked_height);
 	locked_icon = XtVaCreateManagedWidget(
-		"lockedIcon", commandWidgetClass, menu_parent,
+		nLOCKED, commandWidgetClass, menu_parent,
 		XtNbitmap, pixmap,
 		XtNx, x,
 		XtNy, y,
@@ -1644,8 +1939,7 @@ tls_icon_init(Position x, Position y)
 		    CONNECTED && net_secure_connection() &&
 			!net_secure_unverified(),
 		NULL);
-	XtAddCallback(locked_icon, XtNcallback,
-		show_about_status, NULL);
+	XtAddCallback(locked_icon, XtNcallback, show_about_status, NULL);
 	unverified_icon = XtVaCreateManagedWidget(
 		"unverifiedIcon", commandWidgetClass, menu_parent,
 		XtNbitmap, pixmap,
@@ -1671,8 +1965,7 @@ tls_icon_init(Position x, Position y)
 		XtNheight, KEY_HEIGHT,
 		XtNmappedWhenManaged, CONNECTED && !net_secure_connection(),
 		NULL);
-	XtAddCallback(unlocked_icon, XtNcallback,
-		show_about_status, NULL);
+	XtAddCallback(unlocked_icon, XtNcallback, show_about_status, NULL);
     } else {
 	XtVaSetValues(locked_icon, XtNx, x, NULL);
 	XtVaSetValues(unverified_icon, XtNx, x, NULL);
@@ -1717,15 +2010,17 @@ toggle_callback(Widget w, XtPointer userdata, XtPointer calldata _is_unused)
     do_menu_toggle(ix);
 }
 
-static Widget oversize_shell = NULL;
-
 /* Called from the "Change" button on the oversize dialog */
 static void
 oversize_button_callback(Widget w _is_unused, XtPointer client_data,
 	XtPointer call_data _is_unused)
 {
+    Widget d = find_dialog(dOVERSIZE);
+    assert(d != NULL);
     char *s = XawDialogGetValueString((Widget)client_data);
     if (!s || !*s) {
+	XtPopdown(d);
+	screen_remodel(model_num, 0, 0);
 	return;
     }
 
@@ -1734,15 +2029,15 @@ oversize_button_callback(Widget w _is_unused, XtPointer client_data,
     if (canon != NULL) {
 	const char *err = NULL;
 	if (check_cols_rows(model_num, ovc, ovr, false, &err)) {
-	    XtPopdown(oversize_shell);
+	    XtPopdown(d);
 	    screen_remodel(model_num, ovc, ovr);
 	} else {
 	    /* We want the error pop-up to be a transient of this dialog, not the main window. */
-	    popup_a_transient_error(err, oversize_shell);
+	    popup_a_transient_error(err, d);
 	}
     } else {
 	/* We want the error pop-up to be a transient of this dialog, not the main window. */
-	popup_a_transient_error("Invalid oversize syntax", oversize_shell);
+	popup_a_transient_error("Invalid oversize syntax", d);
     }
 }
 
@@ -1751,15 +2046,94 @@ static void
 do_oversize_popup(Widget w _is_unused, XtPointer client_data _is_unused,
 	XtPointer call_data _is_unused)
 {
-    if (oversize_shell == NULL) {
-	oversize_shell = create_form_popup("Oversize",
-		oversize_button_callback, NULL,
-		FORM_NO_WHITE);
+    Widget d = find_dialog(dOVERSIZE);
+    if (d == NULL) {
+	d = create_form_popup(dOVERSIZE, oversize_button_callback, NULL, FORM_NO_WHITE, find_fctx(dOVERSIZE));
     }
-    XtVaSetValues(XtNameToWidget(oversize_shell, ObjDialog),
-        XtNvalue, appres.oversize? appres.oversize: "",
-        NULL);
-    popup_popup(oversize_shell, XtGrabExclusive);
+    XtVaSetValues(XtNameToWidget(d, ObjDialog),
+        XtNvalue, (ov_cols && ov_rows)? txAsprintf("%dx%d", ov_cols, ov_rows): "",
+	NULL);
+    popup_popup(d, XtGrabExclusive);
+}
+
+/**
+ * @brief Do the actual rescale.
+ * @param[in] scale	Scale percentage
+ * @param[in] cause	Trigger for change
+ */
+static void
+do_rescale(unsigned scale, sr_cause_t cause)
+{
+    /* Perform the rescale. */
+    scale_reinit(scale, cause);
+
+    /* Destroy the individual menus. */
+    static struct {
+	const char *name;
+	unsigned scale;
+    } scales[] = {
+	{ pSCALE100, 100 },
+	{ pSCALE125, 125 },
+	{ pSCALE150, 150 },
+	{ pSCALE200, 200 },
+	{ pSCALE250, 250 },
+	{ NULL, 0 }
+    };
+    for (unsigned i = 0; scales[i].name != NULL; i++) {
+	Widget w = find_widget(scales[i].name);
+
+	if (w != NULL) {
+	    XtVaSetValues(w, XtNleftBitmap, (scale == scales[i].scale)? diamond: no_diamond, NULL);
+	}
+    }
+    Replace(last_ascale_value, Asprintf("%u%%", scale));
+}
+
+/**
+ * @brief Called from the "OK" button on the arbitrary scale dialog
+ * @param[in] w			Unused
+ * @param[in] client_data	Text widget with data to read
+ * @param[in] call_datga	Unused
+ */
+static void
+ascale_button_callback(Widget w _is_unused, XtPointer client_data,
+	XtPointer call_data _is_unused)
+{
+    char *s = XawDialogGetValueString((Widget)client_data);
+    if (!s || !*s) {
+	return;
+    }
+
+    Widget d = find_dialog(dSCALE);
+    assert(d != NULL);
+
+    unsigned percent, dpi;
+    bool clamped = false;
+    enum sc_result rv = scale_to_percent(s, &percent, &dpi, &clamped);
+    if (rv >= 0 && !clamped) {
+	Replace(last_ascale_value, NewString(s));
+	XtPopdown(d);
+	do_rescale(percent, SR_MENU);
+    } else {
+	/* We want the error pop-up to be a transient of this dialog, not the main window. */
+	popup_a_transient_error("Invalid scale", d);
+    }
+}
+
+/* Called from the "Specific..." button on the "Scale..." menu */
+static void
+do_ascale_popup(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
+    Widget d = find_dialog(dSCALE);
+    if (d == NULL) {
+	d = create_form_popup(dSCALE, ascale_button_callback, NULL, FORM_NO_WHITE, find_fctx(dSCALE));
+    }
+    if (last_ascale_value == NULL) {
+	last_ascale_value = (appres.interactive.scale != NULL)? NewString(appres.interactive.scale): NewString("");
+    }
+    XtVaSetValues(XtNameToWidget(d, ObjDialog), XtNvalue, last_ascale_value, NULL);
+    popup_popup(d, XtGrabExclusive);
 }
 
 /* Init a toggle, menu-wise */
@@ -1799,7 +2173,6 @@ toggle_init(Widget menu, int ix, const char *name1, const char *name2,
 
 static Widget *font_widgets = NULL;
 static Widget other_font;
-static Widget font_shell = NULL;
 
 static void
 do_newfont(Widget w _is_unused, XtPointer userdata, XtPointer
@@ -1808,18 +2181,35 @@ do_newfont(Widget w _is_unused, XtPointer userdata, XtPointer
     screen_newfont((char *)userdata, true, false);
 }
 
+/**
+ * @brief Make the current font bigger or smaller.
+ *
+ * @param[in] w		Widget
+ * @param[in] userdata	"Bigger" or "Smaller"
+ * @param[in] calldata	Unused
+ */
+static void
+do_bigger_smaller(Widget w, XtPointer userdata, XtPointer calldata _is_unused)
+{
+    String p = (String)userdata;
+    Cardinal n = 1;
+
+    StepEfont_xaction(w, NULL, &p, &n);
+}
+
 /* Called from the "Select Font" button on the font dialog */
 static void
 font_button_callback(Widget w, XtPointer client_data,
 	XtPointer call_data _is_unused)
 {
-    char *s;
-
-    s = XawDialogGetValueString((Widget)client_data);
+    char *s = XawDialogGetValueString((Widget)client_data);
     if (!s || !*s) {
 	return;
     }
-    XtPopdown(font_shell);
+
+    Widget d = find_dialog(dFONT);
+    assert(d != NULL);
+    XtPopdown(d);
     do_newfont(w, s, NULL);
 }
 
@@ -1827,11 +2217,11 @@ static void
 do_otherfont(Widget w _is_unused, XtPointer userdata _is_unused,
 	XtPointer calldata _is_unused)
 {
-    if (font_shell == NULL) {
-	font_shell = create_form_popup("Font", font_button_callback, NULL,
-		FORM_NO_CC);
+    Widget d = find_dialog(dFONT);
+    if (d == NULL) {
+	d = create_form_popup(dFONT, font_button_callback, NULL, FORM_NO_CC, find_fctx(dFONT));
     }
-    popup_popup(font_shell, XtGrabExclusive);
+    popup_popup(d, XtGrabExclusive);
 }
 
 /* Initialze the color scheme list. */
@@ -1918,8 +2308,6 @@ do_newcodepage(Widget w, XtPointer userdata, XtPointer calldata _is_unused)
     screen_newcodepage((char *)userdata);
 }
 
-static Widget keymap_shell = NULL;
-
 /* Called from the "Set Keymap" button on the keymap dialog */
 static void
 keymap_button_callback(Widget w _is_unused, XtPointer client_data,
@@ -1931,7 +2319,10 @@ keymap_button_callback(Widget w _is_unused, XtPointer client_data,
     if (s != NULL && !*s) {
 	s = NULL;
     }
-    XtPopdown(keymap_shell);
+
+    Widget d = find_dialog(dKEYMAP);
+    assert(d != NULL);
+    XtPopdown(d);
     keymap_init(s, true);
 }
 
@@ -1940,12 +2331,11 @@ static void
 do_keymap(Widget w _is_unused, XtPointer userdata _is_unused,
 	XtPointer calldata _is_unused)
 {
-    if (keymap_shell == NULL) {
-	keymap_shell = create_form_popup("Keymap",
-		keymap_button_callback, NULL,
-		FORM_NO_WHITE);
+    Widget d = find_dialog(dKEYMAP);
+    if (d == NULL) {
+	d = create_form_popup(dKEYMAP, keymap_button_callback, NULL, FORM_NO_WHITE, find_fctx(dKEYMAP));
     }
-    popup_popup(keymap_shell, XtGrabExclusive);
+    popup_popup(d, XtGrabExclusive);
 }
 
 /* Callback from the "Idle Command" menu option */
@@ -2006,77 +2396,111 @@ change_model_callback(Widget w, XtPointer client_data,
 	XtPointer call_data _is_unused)
 {
     int m = atoi(client_data);
+    Widget b;
+
+    screen_remodel(m, 0, 0);
+    if (model_num != m) {
+	/* It wasn't safe. */
+	return;
+    }
 
     switch (model_num) {
     case 2:
-	if (model_2_button != NULL) {
-	    XtVaSetValues(model_2_button, XtNleftBitmap, no_diamond, NULL);
+	if ((b = find_widget(pMODEL2)) != NULL) {
+	    XtVaSetValues(b, XtNleftBitmap, no_diamond, NULL);
 	}
 	break;
     case 3:
-	if (model_3_button != NULL) {
-	    XtVaSetValues(model_3_button, XtNleftBitmap, no_diamond, NULL);
+	if ((b = find_widget(pMODEL3)) != NULL) {
+	    XtVaSetValues(b, XtNleftBitmap, no_diamond, NULL);
 	}
 	break;
     case 4:
-	if (model_4_button != NULL) {
-	    XtVaSetValues(model_4_button, XtNleftBitmap, no_diamond, NULL);
+	if ((b = find_widget(pMODEL4)) != NULL) {
+	    XtVaSetValues(b, XtNleftBitmap, no_diamond, NULL);
 	}
 	break;
     case 5:
-	if (model_5_button != NULL) {
-	    XtVaSetValues(model_5_button, XtNleftBitmap, no_diamond, NULL);
+	if ((b = find_widget(pMODEL5)) != NULL) {
+	    XtVaSetValues(b, XtNleftBitmap, no_diamond, NULL);
 	}
 	break;
     }
     XtVaSetValues(w, XtNleftBitmap, diamond, NULL);
-    screen_remodel(m, 0, 0);
+}
+
+/**
+ * @brief Perform a rescale operation, delayed so we don't destroy the menu while we are
+ *        executing one of its callbacks.
+ * @param[in] closure	How much to scale
+ * @param[in] id	Unused
+ */
+static void
+delayed_rescale(XtPointer closure, XtIntervalId *id _is_unused)
+{
+    do_rescale(atoi(closure), SR_MENU);
+}
+
+/**
+ * @brief Called to change scale from a menu item
+ * @param[in] w			Menu item widget
+ * @param[in] client_data	How much to scale
+ * @param[in] call_data		Unused
+ */
+static void
+change_scale_callback(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
+{
+    XtAppAddTimeOut(appcontext, 10L, delayed_rescale, client_data);
 }
 
 /* Called to when model changes outside our control. */
 static void
 menubar_remodel(bool ignored _is_unused)
 {
+    if (menu_parent == NULL) {
+	return;
+    }
+
     /* Set the model buttons. */
-    if (model_2_button != NULL) {
-	XtVaSetValues(model_2_button, XtNleftBitmap,
+    Widget b;
+    if ((b = find_widget(pMODEL2)) != NULL) {
+	XtVaSetValues(b, XtNleftBitmap,
 		(model_num == 2)? diamond: no_diamond, NULL);
     }
-    if (model_2_button != NULL) {
-	XtVaSetValues(model_3_button, XtNleftBitmap,
+    if ((b = find_widget(pMODEL3)) != NULL) {
+	XtVaSetValues(b, XtNleftBitmap,
 		(model_num == 3)? diamond: no_diamond, NULL);
     }
-    if (model_2_button != NULL) {
-	XtVaSetValues(model_4_button, XtNleftBitmap,
+    if ((b = find_widget(pMODEL4)) != NULL) {
+	XtVaSetValues(b, XtNleftBitmap,
 		(model_num == 4)? diamond: no_diamond, NULL);
     }
-    if (model_2_button != NULL) {
-	XtVaSetValues(model_5_button, XtNleftBitmap,
+    if ((b = find_widget(pMODEL5)) != NULL) {
+	XtVaSetValues(b, XtNleftBitmap,
 		(model_num == 5)? diamond: no_diamond, NULL);
     }
 
     /* Enable/disable the oversize option. */
-    if (oversize_button != NULL) {
-	XtVaSetValues(oversize_button,
+    if ((b = find_widget(pOVERSIZE)) != NULL) {
+	XtVaSetValues(b,
 		XtNsensitive, appres.extended_data_stream,
 		NULL);
     }
 
     /* Set the toggle on the extended mode button. */
-    if (extended_button != NULL) {
-	XtVaSetValues(extended_button,
-		XtNleftBitmap, appres.extended_data_stream? dot: (Pixmap)NULL,
-		NULL);
+    if ((b = find_widget(pEXTENDED)) != NULL) {
+	XtVaSetValues(b, XtNleftBitmap, appres.extended_data_stream? dot: (Pixmap)NULL, NULL);
     }
 
     /* Set the 3278/3279 toggles. */
-    if (m3278_button != NULL) {
-	XtVaSetValues(m3278_button, XtNleftBitmap,
+    Widget x;
+    if ((x = find_widget(pM3278)) != NULL) {
+	XtVaSetValues(x, XtNleftBitmap,
 		mode3279 ? no_diamond : diamond,
 		NULL);
     }
-    if (m3279_button != NULL) {
-	XtVaSetValues(m3279_button, XtNleftBitmap,
+    if ((x = find_widget(pM3279)) != NULL) {
+	XtVaSetValues(x, XtNleftBitmap,
 		mode3279 ? diamond : no_diamond,
 		NULL);
     }
@@ -2090,6 +2514,27 @@ is_efont(const char *font_name)
 	   !strcmp(NO_BANG(font_name), NO_BANG(full_efontname));
 }
 
+/**
+ * @brief Add the font-family pullright to the Font menu.
+ *
+ * @param root Font menu hierarchy.
+ */
+static void
+add_font_family_menu(struct menu_hier *root)
+{
+    struct font_family *family;
+    char *parents[] = { "fontByFamilyOption", NULL };
+
+    for (family = font_families; family != NULL; family = family->next) {
+	Widget family_item = XtVaCreateManagedWidget(
+		family->name, cmeBSBObjectClass,
+		add_menu_hier(root, parents, NULL, 0),
+		XtNbackground, fm_background,
+		NULL);
+	XtAddCallback(family_item, XtNcallback, do_newfont, family->name);
+    }
+}
+
 /* Create, or re-create the font menu. */
 static void
 create_font_menu(bool regen, bool even_if_unknown)
@@ -2098,24 +2543,26 @@ create_font_menu(bool regen, bool even_if_unknown)
     struct font_list *f;
     int ix;
     int count;
-    static struct menu_hier *root = NULL;
+    bool families_added = false;
 
-    if (root != NULL) {
-	XtDestroyWidget(root->menu_shell);
-	free_menu_hier(root);
-	root = NULL;
+    if (font_menu_root != NULL) {
+	if (font_menu_root->menu_shell != NULL) {
+	    XtDestroyWidget(font_menu_root->menu_shell);
+	}
+	free_menu_hier(font_menu_root);
+	font_menu_root = NULL;
     }
     Free(font_widgets);
 
-    root = (struct menu_hier *)XtCalloc(1, sizeof(struct menu_hier));
-    root->menu_shell = t = XtVaCreatePopupShell(
-	    "fontsMenu", complexMenuWidgetClass, menu_parent,
+    font_menu_root = (struct menu_hier *)XtCalloc(1, sizeof(struct menu_hier));
+    font_menu_root->menu_shell = t = XtVaCreatePopupShell(
+	    mFONTS, complexMenuWidgetClass, menu_parent,
 	    XtNborderWidth, fm_borderWidth,
 	    XtNborderColor, fm_borderColor,
 	    XtNbackground, fm_background,
 	    NULL);
-    count = font_count;
-    if (font_count) {
+    count = font_count + 2;
+    if (count) {
 	font_widgets = (Widget *)XtCalloc(count, sizeof(Widget));
     } else {
 	font_widgets = NULL;
@@ -2123,12 +2570,16 @@ create_font_menu(bool regen, bool even_if_unknown)
     for (f = font_list, ix = 0; f; f = f->next, ix++) {
 	Arg args[3];
 
+	if (!families_added && ix == resource_font_count + 1) {
+	    add_font_family_menu(font_menu_root);
+	    families_added = true;
+	}
 	XtSetArg(args[0], XtNleftMargin, fm_leftMargin);
 	XtSetArg(args[1], XtNrightMargin, fm_rightMargin);
 	XtSetArg(args[2], XtNbackground, fm_background);
 	font_widgets[ix] = XtVaCreateManagedWidget(
 		f->label, cmeBSBObjectClass,
-		add_menu_hier(root, f->parents, args, 3),
+		add_menu_hier(font_menu_root, f->parents, args, 3),
 		XtNleftBitmap,
 		    is_efont(f->font)? diamond: no_diamond,
 		XtNleftMargin, fm_leftMargin,
@@ -2137,14 +2588,42 @@ create_font_menu(bool regen, bool even_if_unknown)
 		NULL);
 	XtAddCallback(font_widgets[ix], XtNcallback, do_newfont, f->font);
     }
+    if (!families_added) {
+	add_font_family_menu(font_menu_root);
+    }
+
+    if (xappres.allow_resize) {
+	XtVaCreateManagedWidget(nSPACE, cmeLineObjectClass, t, NULL);
+	Widget updown = XtVaCreateManagedWidget(
+		"biggerFontOption", cmeBSBObjectClass, t,
+		XtNleftMargin, fm_leftMargin,
+		XtNrightMargin, fm_rightMargin,
+		XtNbackground, fm_background,
+		NULL);
+	XtAddCallback(updown, XtNcallback, do_bigger_smaller, KwBigger);
+	updown = XtVaCreateManagedWidget(
+		"smallerFontOption", cmeBSBObjectClass, t,
+		XtNleftMargin, fm_leftMargin,
+		XtNrightMargin, fm_rightMargin,
+		XtNbackground, fm_background,
+		NULL);
+	XtAddCallback(updown, XtNcallback, do_bigger_smaller, KwSmaller);
+    }
+
     if (!xappres.no_other) {
+	if (xappres.allow_resize) {
+	    XtVaCreateManagedWidget(nSPACE, cmeLineObjectClass, t, NULL);
+	}
 	other_font = XtVaCreateManagedWidget(
 		"otherFontOption", cmeBSBObjectClass, t,
 		NULL);
 	XtAddCallback(other_font, XtNcallback, do_otherfont, NULL);
     }
 
-    XtVaSetValues(fonts_option, XtNmenuName, "fontsMenu", NULL);
+    Widget fonts_option = find_widget(pFONTS);
+    if (fonts_option != NULL) {
+	XtVaSetValues(fonts_option, XtNmenuName, mFONTS, NULL);
+    }
 }
 
 /* Called when the host code page changes. */
@@ -2175,7 +2654,10 @@ menubar_codepage(bool ignored _is_unused)
 static void
 menubar_keyboard_disable(bool ignored _is_unused)
 {
-    XtVaSetValues(reenable_button, XtNsensitive, keyboard_disabled(), NULL);
+    Widget b;
+    if ((b = find_widget(pREENABLE)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, keyboard_disabled(), NULL);
+    }
 }
 
 /* Called to change emulation modes */
@@ -2183,14 +2665,13 @@ static void
 toggle_extended(Widget w _is_unused, XtPointer client_data _is_unused,
 	XtPointer call_data _is_unused)
 {
+    Widget b;
     appres.extended_data_stream = !appres.extended_data_stream;
-    if (extended_button != NULL) {
-	XtVaSetValues(extended_button,
-		XtNleftBitmap, appres.extended_data_stream? dot: (Pixmap)NULL,
-		NULL);
+    if ((b = find_widget(pEXTENDED)) != NULL) {
+	XtVaSetValues(b, XtNleftBitmap, appres.extended_data_stream? dot: (Pixmap)NULL, NULL);
     }
-    if (oversize_button != NULL) {
-	XtVaSetValues(oversize_button,
+    if ((b = find_widget(pOVERSIZE)) != NULL) {
+	XtVaSetValues(b,
 		XtNsensitive, appres.extended_data_stream,
 		NULL);
     }
@@ -2204,21 +2685,27 @@ static void
 toggle_m3279(Widget w, XtPointer client_data _is_unused, XtPointer
 	call_data _is_unused)
 {
-    if (w == m3278_button) {
+    Widget w8 = find_widget(pM3278);
+    Widget w9 = find_widget(pM3279);
+    if (w8 == NULL || w9 == NULL) {
+	return;
+    }
+    if (w == w8) {
 	mode3279 = false;
-    } else if (w == m3279_button) {
+    } else if (w == w9) {
 	mode3279 = true;
     } else {
 	return;
     }
-    XtVaSetValues(m3278_button, XtNleftBitmap,
+    XtVaSetValues(w8, XtNleftBitmap,
 	    mode3279 ? no_diamond : diamond,
 	    NULL);
-    XtVaSetValues(m3279_button, XtNleftBitmap,
+    XtVaSetValues(w9, XtNleftBitmap,
 	    mode3279 ? diamond : no_diamond,
 	    NULL);
-    if (scheme_button != NULL) {
-	XtVaSetValues(scheme_button, XtNsensitive, mode3279, NULL);
+    Widget b;
+    if ((b = find_widget(pSCHEME)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, mode3279, NULL);
     }
     Replace(appres.model, create_model(model_num, mode3279));
     screen_m3279(mode3279);
@@ -2235,10 +2722,10 @@ options_menu_init(bool regen, Position x, Position y)
     Widget dummy_font_menu, dummy_font_element;
     static struct menu_hier *scheme_root = NULL;
     static struct menu_hier *codepage_root = NULL;
-    bool spaced = false;
     bool any = false;
     Widget w;
 
+    Widget options_menu = find_widget(mOPTIONS);
     if (regen && (options_menu != NULL)) {
 	XtDestroyWidget(options_menu);
 	options_menu = NULL;
@@ -2268,22 +2755,22 @@ options_menu_init(bool regen, Position x, Position y)
     }
 
     /* Create the shell */
-    options_menu = XtVaCreatePopupShell(
-	    "optionsMenu", complexMenuWidgetClass, menu_parent,
-	    menubar_buttons ? XtNlabel : NULL, NULL,
-	    NULL);
-    if (!menubar_buttons) {
-	XtVaCreateManagedWidget("space", cmeLineObjectClass,
-		options_menu, NULL);
-    }
+    options_menu = XtVaCreatePopupShell(mOPTIONS, complexMenuWidgetClass, menu_parent, NULL);
+    XtVaCreateManagedWidget(nTITLESPACE, cmeLineObjectClass, options_menu, NULL);
+    XtAddCallback(options_menu, XtNpopupCallback, mm_popup, NULL);
+    XtAddCallback(options_menu, XtNpopdownCallback, mm_popdown, NULL);
 
     /* Create the "toggles" pullright */
-    if (!item_suppressed(options_menu, "togglesOption")) {
+    if (!item_suppressed(options_menu, nTOGGLES)) {
+	bool spaced = false;
+	Widget keypad_option_button = NULL;
+	Widget m3278_button = NULL;
+	Widget m3279_button = NULL;
 	t = XtVaCreatePopupShell(
-		"togglesMenu", complexMenuWidgetClass, menu_parent,
+		mTOGGLES, complexMenuWidgetClass, menu_parent,
 		NULL);
 	if (!menubar_buttons) {
-	    keypad_option_button = add_menu_itemv("keypadOption", t,
+	    keypad_option_button = add_menu_itemv(nKEYPAD_TOGGLE, t,
 		    toggle_keypad, NULL,
 		    NULL,
 		    XtNleftBitmap, (xappres.keypad_on || keypad_popped)?
@@ -2298,51 +2785,64 @@ options_menu_init(bool regen, Position x, Position y)
 	toggle_init(t, MONOCASE, "monocaseOption", NULL, &spaced);
 	toggle_init(t, CURSOR_BLINK, "cursorBlinkOption", NULL, &spaced);
 	toggle_init(t, BLANK_FILL, "blankFillOption", NULL, &spaced);
-	toggle_init(t, UNDERSCORE_BLANK_FILL, "underscoreBlankFillOption",
-		NULL, &spaced);
+	toggle_init(t, UNDERSCORE_BLANK_FILL, "underscoreBlankFillOption", NULL, &spaced);
 	toggle_init(t, SHOW_TIMING, "showTimingOption", NULL, &spaced);
 	toggle_init(t, SCROLL_BAR, "scrollBarOption", NULL, &spaced);
 	toggle_init(t, LINE_WRAP, "lineWrapOption", NULL, &spaced);
 	toggle_init(t, MARGINED_PASTE, "marginedPasteOption", NULL, &spaced);
 	toggle_init(t, OVERLAY_PASTE, "overlayPasteOption", NULL, &spaced);
-	toggle_init(t, RECTANGLE_SELECT, "rectangleSelectOption", NULL,
-		&spaced);
+	toggle_init(t, RECTANGLE_SELECT, "rectangleSelectOption", NULL, &spaced);
 	toggle_init(t, CROSSHAIR, "crosshairOption", NULL, &spaced);
 	toggle_init(t, VISIBLE_CONTROL, "visibleControlOption", NULL, &spaced);
 	toggle_init(t, TYPEAHEAD, "typeaheadOption", NULL, &spaced);
 	toggle_init(t, ALWAYS_INSERT, "alwaysInsertOption", NULL, &spaced);
 	toggle_init(t, SELECT_URL, "selectUrlOption", NULL, &spaced);
-	retry_button = add_menu_itemv("retryOption", t,
+	(void) add_menu_itemv(nRETRY, t,
 		    toggle_retry, NULL,
 		    &spaced,
 		    XtNleftBitmap, appres.retry? dot: (Pixmap)NULL,
 		    XtNsensitive, True,
 		    NULL);
-	reconnect_button = add_menu_itemv("reconnectOption", t,
+	(void) add_menu_itemv(nRECONNECT, t,
 		    toggle_reconnect, NULL,
 		    &spaced,
 		    XtNleftBitmap, appres.reconnect? dot: (Pixmap)NULL,
 		    XtNsensitive, True,
 		    NULL);
 	if (!appres.secure) {
-	    fullscreen_button = add_menu_itemv("fullscreenOption", t,
+	    Widget fullscreen_button = add_menu_itemv(nFULLSCREEN, t,
 			toggle_fullscreen, NULL,
 			&spaced,
 			XtNleftBitmap, fullscreen? dot: (Pixmap)NULL,
 			XtNsensitive, True,
 			NULL);
+	    char *label;
+	    XtVaGetValues(fullscreen_button, XtNlabel, &label, NULL);
+	    char *sub;
+#	    define FULLSCREEN_SUB "%FULLSCREEN%"
+	    if ((sub = strstr(label, FULLSCREEN_SUB)) != NULL) {
+		unsigned int meta = xkybd_meta_mask();
+		unsigned int alt = xkybd_alt_mask();
+		const char *mod_name = ((meta != alt) && !alt)? "Meta": "Alt";
+		XtVaSetValues(fullscreen_button, XtNlabel,
+			txAsprintf("%.*s(%s-F11)%s",
+			    (int)(sub - label), label,
+			    mod_name,
+			    sub + strlen(FULLSCREEN_SUB)),
+			NULL);
+	    }
 	}
 	spaced = false;
 	toggle_init(t, ALT_CURSOR, "underlineCursorOption",
 		"blockCursorOption", &spaced);
 	spaced = false;
-	linemode_button = add_menu_itemv("lineModeOption", t,
+	Widget linemode_button = add_menu_itemv(nLINEMODE, t,
 		linemode_callback, NULL,
 		&spaced,
 		XtNleftBitmap, linemode? diamond: no_diamond,
 		XtNsensitive, IN_NVT,
 		NULL);
-	charmode_button = add_menu_itemv("characterModeOption", t,
+	Widget charmode_button = add_menu_itemv(nCHARMODE, t,
 		charmode_callback, NULL,
 		&spaced,
 		XtNleftBitmap, linemode? no_diamond: diamond,
@@ -2350,7 +2850,7 @@ options_menu_init(bool regen, Position x, Position y)
 		NULL);
 	if (!appres.interactive.mono) {
 	    spaced = false;
-	    m3278_button = add_menu_itemv( "m3278Option", t,
+	    m3278_button = add_menu_itemv(nM3278, t,
 		    toggle_m3279, NULL,
 		    &spaced,
 		    XtNleftBitmap, mode3279? no_diamond: diamond,
@@ -2364,7 +2864,7 @@ options_menu_init(bool regen, Position x, Position y)
 		    NULL);
 	}
 	spaced = false;
-	extended_button = add_menu_itemv("extendedDsOption", t,
+	Widget extended_button = add_menu_itemv(nEXTENDED, t,
 		    toggle_extended, NULL,
 		    &spaced,
 		    XtNleftBitmap, appres.extended_data_stream? dot: (Pixmap)NULL,
@@ -2387,21 +2887,22 @@ options_menu_init(bool regen, Position x, Position y)
 	    linemode_button != NULL ||
 	    charmode_button != NULL ||
 	    m3278_button != NULL ||
-	    m3279_button != NULL) {
+	    m3279_button != NULL ||
+	    extended_button != NULL) {
 
 	    XtVaCreateManagedWidget(
-		    "togglesOption", cmeBSBObjectClass, options_menu,
+		    nTOGGLES, cmeBSBObjectClass, options_menu,
 		    XtNrightBitmap, arrow,
-		    XtNmenuName, "togglesMenu",
+		    XtNmenuName, mTOGGLES,
 		    NULL);
 	    any = true;
 	} else {
-		XtDestroyWidget(t);
+	    XtDestroyWidget(t);
 	}
     }
 
     if (!xappres.suppress_font_menu &&
-	    !item_suppressed(options_menu, "fontsOption")) {
+	    !item_suppressed(options_menu, nFONTS)) {
 	/* Create the "fonts" pullright */
 
 	/*
@@ -2410,7 +2911,7 @@ options_menu_init(bool regen, Position x, Position y)
 	 * leftMargin from its resources.
 	 */
 	dummy_font_menu = XtVaCreatePopupShell(
-		"fontsMenu", complexMenuWidgetClass, menu_parent,
+		mFONTS, complexMenuWidgetClass, menu_parent,
 		NULL);
 	dummy_font_element =  XtVaCreateManagedWidget(
 		"entry", cmeBSBObjectClass, dummy_font_menu,
@@ -2428,11 +2929,8 @@ options_menu_init(bool regen, Position x, Position y)
 		NULL);
 	XtDestroyWidget(dummy_font_menu);
 
-	XtVaCreateManagedWidget(
-		"space", cmeLineObjectClass, options_menu,
-		NULL);
-	fonts_option = XtVaCreateManagedWidget(
-		"fontsOption", cmeBSBObjectClass, options_menu,
+	(void) XtVaCreateManagedWidget(
+		nFONTS, cmeBSBObjectClass, options_menu,
 		XtNrightBitmap, arrow,
 		NULL);
 	create_font_menu(regen, true);
@@ -2440,42 +2938,40 @@ options_menu_init(bool regen, Position x, Position y)
     }
 
     /* Create the "Snap" option. */
-    if (!item_suppressed(options_menu, "snapOption")) {
-	spaced = false;
-	snap_button = add_menu_itemv("snapOption", options_menu,
+    if (!item_suppressed(options_menu, nSNAP)) {
+	any |= add_menu_itemv(nSNAP, options_menu,
 		do_snap, NULL,
-		&spaced,
+		NULL,
 		XtNsensitive, snap_enabled,
-		NULL);
-	any |= (snap_button != NULL);
+		NULL) != NULL;
     }
 
     /* Create the "models" pullright */
-    if (!item_suppressed(options_menu, "modelsOption")) {
+    if (!item_suppressed(options_menu, nMODELS)) {
 	t = XtVaCreatePopupShell(
-		"modelsMenu", complexMenuWidgetClass, menu_parent,
+		mMODELS, complexMenuWidgetClass, menu_parent,
 		NULL);
-	model_2_button = add_menu_itemv("model2Option", t,
-		change_model_callback, NewString("2"),
+	Widget model_2_button = add_menu_itemv(nMODEL2, t,
+		change_model_callback, "2",
 		NULL,
 		XtNleftBitmap, (model_num == 2)? diamond: no_diamond,
 		NULL);
-	model_3_button = add_menu_itemv("model3Option", t,
-		change_model_callback, NewString("3"),
+	Widget model_3_button = add_menu_itemv(nMODEL3, t,
+		change_model_callback, "3",
 		NULL,
 		XtNleftBitmap, (model_num == 3)? diamond: no_diamond,
 		NULL);
-	model_4_button = add_menu_itemv("model4Option", t,
-		change_model_callback, NewString("4"),
+	Widget model_4_button = add_menu_itemv(nMODEL4, t,
+		change_model_callback, "4",
 		NULL,
 		XtNleftBitmap, (model_num == 4)? diamond: no_diamond,
 		NULL);
-	model_5_button = add_menu_itemv("model5Option", t,
-		change_model_callback, NewString("5"),
+	Widget model_5_button = add_menu_itemv(nMODEL5, t,
+		change_model_callback, "5",
 		NULL,
 		XtNleftBitmap, (model_num == 5)? diamond: no_diamond,
 		NULL);
-	oversize_button = add_menu_itemv("oversizeOption", t,
+	Widget oversize_button = add_menu_itemv("oversizeOption", t,
 		do_oversize_popup, NULL,
 		NULL,
 		XtNsensitive, appres.extended_data_stream,
@@ -2485,14 +2981,10 @@ options_menu_init(bool regen, Position x, Position y)
 	    model_4_button != NULL ||
 	    model_5_button != NULL ||
 	    oversize_button != NULL) {
-
-	    XtVaCreateManagedWidget(
-		    "space", cmeLineObjectClass, options_menu,
-		    NULL);
-	    models_option = XtVaCreateManagedWidget(
-		    "modelsOption", cmeBSBObjectClass, options_menu,
+	    (void) XtVaCreateManagedWidget(
+		    nMODELS, cmeBSBObjectClass, options_menu,
 		    XtNrightBitmap, arrow,
-		    XtNmenuName, "modelsMenu",
+		    XtNmenuName, mMODELS,
 		    XtNsensitive, !PCONNECTED,
 		    NULL);
 	    any = true;
@@ -2501,17 +2993,49 @@ options_menu_init(bool regen, Position x, Position y)
 	}
     }
 
-    /* Create the "colors" pullright */
-    if (scheme_count && !item_suppressed(options_menu, "colorsOption")) {
+    if (!item_suppressed(options_menu, nSCALE)) {
+	t = XtVaCreatePopupShell(
+		mSCALE, complexMenuWidgetClass, menu_parent,
+		NULL);
+	int s = rescale(100);
+	if ((int)(add_menu_itemv(nSCALE100, t, change_scale_callback, "100", NULL,
+			XtNleftBitmap, (s == 100)? diamond: no_diamond,
+			NULL) != NULL) |
+		(int)(add_menu_itemv(nSCALE125, t, change_scale_callback, "125", NULL,
+				XtNleftBitmap, (s == 125)? diamond: no_diamond,
+				NULL) != NULL) |
+		(int)(add_menu_itemv(nSCALE150, t, change_scale_callback, "150", NULL,
+				XtNleftBitmap, (s == 150)? diamond: no_diamond,
+				NULL) != NULL) |
+		(int)(add_menu_itemv(nSCALE200, t, change_scale_callback, "200", NULL,
+				XtNleftBitmap, (s == 200)? diamond: no_diamond,
+				NULL) != NULL) |
+		(int)(add_menu_itemv(nSCALE250, t, change_scale_callback, "250", NULL,
+				XtNleftBitmap, (s == 250)? diamond: no_diamond,
+				NULL) != NULL) |
+		(int)(add_menu_itemv(nSCALE_OTHER, t, do_ascale_popup, NULL, NULL, NULL) != NULL)) {
+	    (void) XtVaCreateManagedWidget(
+		    nSCALE, cmeBSBObjectClass, options_menu,
+		    XtNrightBitmap, arrow,
+		    XtNmenuName, mSCALE,
+		    NULL);
+	    any = true;
+	} else {
+	    XtDestroyWidget(t);
+	}
+    }
 
-	scheme_widgets = (Widget *)XtCalloc(scheme_count, sizeof(Widget));
+    /* Create the "colors" pullright */
+    if (scheme_count && !item_suppressed(options_menu, nSCHEME)) {
+
+	Replace(scheme_widgets, (Widget *)XtCalloc(scheme_count, sizeof(Widget)));
 	if (scheme_root != NULL) {
 	    free_menu_hier(scheme_root);
 	}
 	scheme_root = (struct menu_hier *)XtCalloc(1,
 		sizeof(struct menu_hier));
 	scheme_root->menu_shell = XtVaCreatePopupShell(
-		"colorsMenu", complexMenuWidgetClass, menu_parent,
+		mSCHEME, complexMenuWidgetClass, menu_parent,
 		NULL);
 	s = schemes;
 	for (ix = 0, s = schemes; ix < scheme_count; ix++, s = s->next) {
@@ -2525,20 +3049,17 @@ options_menu_init(bool regen, Position x, Position y)
 		XtAddCallback(scheme_widgets[ix], XtNcallback, do_newscheme,
 			s->scheme);
 	}
-	XtVaCreateManagedWidget("space", cmeLineObjectClass,
-		options_menu,
-		NULL);
-	scheme_button = XtVaCreateManagedWidget(
-		"colorsOption", cmeBSBObjectClass, options_menu,
+	(void) XtVaCreateManagedWidget(
+		nSCHEME, cmeBSBObjectClass, options_menu,
 		XtNrightBitmap, arrow,
-		XtNmenuName, "colorsMenu",
+		XtNmenuName, mSCHEME,
 		XtNsensitive, mode3279,
 		NULL);
 	any = true;
     }
 
     /* Create the "code page" pullright */
-    if (codepage_count && !item_suppressed(options_menu, "codepageOption")) {
+    if (codepage_count && !item_suppressed(options_menu, nCODEPAGE)) {
 	struct codepage *cs;
 	const char *cpname;
 
@@ -2548,11 +3069,11 @@ options_menu_init(bool regen, Position x, Position y)
 	codepage_root = (struct menu_hier *)XtCalloc(1,
 		sizeof(struct menu_hier));
 	codepage_root->menu_shell = XtVaCreatePopupShell(
-		"codepageMenu", complexMenuWidgetClass, menu_parent,
+		mCODEPAGE, complexMenuWidgetClass, menu_parent,
 		NULL);
 
 	cpname = get_codepage_name();
-	codepage_widgets = (Widget *)XtCalloc(codepage_count, sizeof(Widget));
+	Replace(codepage_widgets, (Widget *)XtCalloc(codepage_count, sizeof(Widget)));
 	for (ix = 0, cs = codepages; ix < codepage_count; ix++, cs = cs->next) {
 	    t = add_menu_hier(codepage_root, cs->parents, NULL, 0);
 	    codepage_widgets[ix] = XtVaCreateManagedWidget(
@@ -2566,44 +3087,37 @@ options_menu_init(bool regen, Position x, Position y)
 		    cs->codepage);
 	}
 
-	XtVaCreateManagedWidget("space", cmeLineObjectClass,
-		options_menu,
-		NULL);
 	XtVaCreateManagedWidget(
-		"codepageOption", cmeBSBObjectClass, options_menu,
+		nCODEPAGE, cmeBSBObjectClass, options_menu,
 		XtNrightBitmap, arrow,
-		XtNmenuName, "codepageMenu",
+		XtNmenuName, mCODEPAGE,
 		NULL);
 	any = true;
     }
 
     /* Create the "keymap" option */
     if (!xappres.no_other) {
-	spaced = false;
 	w = add_menu_itemv("keymapOption", options_menu,
 		do_keymap, NULL,
-		&spaced,
+		NULL,
 		NULL);
 	any |= (w != NULL);
     }
 
     /* Create the "display keymap" option */
-    spaced = false;
     w = add_menu_itemv("keymapDisplayOption", options_menu,
 	    do_keymap_display, NULL,
-	    &spaced,
+	    NULL,
 	    NULL);
     any |= (w != NULL);
 
     /* Create the "Idle Command" option */
     if (!appres.secure) {
-	spaced = false;
-	idle_button = add_menu_itemv("idleCommandOption", options_menu,
+	any |= add_menu_itemv(nIDLE, options_menu,
 		do_idle_command, NULL,
-		&spaced,
+		NULL,
 		XtNsensitive, IN_3270,
-		NULL);
-	any |= (idle_button != NULL);
+		NULL) != NULL;
     }
 
     if (any) {
@@ -2614,9 +3128,8 @@ options_menu_init(bool regen, Position x, Position y)
 		    XtNy, y,
 		    XtNwidth, KEY_WIDTH,
 		    XtNheight, KEY_HEIGHT,
-		    XtNmenuName, "optionsMenu",
+		    XtNmenuName, mOPTIONS,
 		    NULL);
-	    keypad_option_button = NULL;
 	}
     } else {
 	XtDestroyWidget(options_menu);
@@ -2651,8 +3164,9 @@ void
 menubar_snap_enable(bool enable)
 {
     snap_enabled = enable;
-    if (snap_button != NULL) {
-	XtVaSetValues(snap_button, XtNsensitive, enable, NULL);
+    Widget b;
+    if ((b = find_widget(pSNAP)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, enable, NULL);
     }
 }
 
@@ -2665,8 +3179,9 @@ void
 menubar_keypad_sensitive(bool sensitive)
 {
     keypad_sensitive = sensitive;
-    if (keypad_button) {
-	XtVaSetValues(keypad_button, XtNsensitive, sensitive, NULL);
+    Widget b = find_widget(nKEYPAD);
+    if (b != NULL) {
+	XtVaSetValues(b, XtNsensitive, sensitive, NULL);
     }
 }
 
@@ -2685,15 +3200,24 @@ HandleMenu_xaction(Widget w _is_unused, XEvent *event, String *params,
     } else {
 	p = params[1];
     }
-    if (!XtNameToWidget(menu_parent, p)) {
-#if 0
-	if (strcmp(p, MACROS_MENU)) {
-	    popup_an_error("%s: cannot find menu %s",
-		    action_name(HandleMenu_xaction), p);
-	}
-#endif
+    Widget m;
+    if ((m = find_widget(p)) == NULL) {
 	return;
     }
+
+    /* Manage the menu label and the line under it. */
+    Widget label = XtNameToWidget(m, "menuLabel");
+    if (label != NULL) {
+	XtManageChild(label);
+    }
+    Widget line = XtNameToWidget(m, nTITLESPACE);
+    if (line != NULL) {
+	XtManageChild(line);
+    }
+
+    /* Make sure they don't get removed when the menu pops up. */
+    menu_popup_from_ctrl_click = true;
+
     XtCallActionProc(menu_parent, "XawPositionComplexMenu", event, &p, 1);
     XtCallActionProc(menu_parent, "MenuPopup", event, &p, 1);
 }
@@ -2710,18 +3234,100 @@ static void
 menubar_toggle_notify(const char *name, enum resource_type type, void **value, ia_t ia, unsigned flags)
 {
     if (!strcasecmp(name, ResRetry)) {
-	if (retry_button != NULL) {
-	    XtVaSetValues(retry_button,
-		    XtNleftBitmap,
-		    *(bool *)value ? dot : None,
-		    NULL);
+	Widget b;
+	if ((b = find_widget(pRETRY)) != NULL) {
+	    XtVaSetValues(b, XtNleftBitmap, *(bool *)value ? dot : None, NULL);
 	}
     } else if (!strcasecmp(name, ResReconnect)) {
-	if (reconnect_button != NULL) {
-	    XtVaSetValues(reconnect_button,
-		    XtNleftBitmap,
-		    *(bool *)value ? dot : None,
-		    NULL);
+	Widget b;
+	if ((b = find_widget(pRECONNECT)) != NULL) {
+	    XtVaSetValues(b, XtNleftBitmap, *(bool *)value ? dot : None, NULL);
+	}
+    }
+}
+
+/**
+ * @brief Change the value of the window scale.
+ *
+ * @param[in] name	Name of resource (ignored)
+ * @param[in] value	New value
+ * @param[in] flags	Flags
+ * @param[in] ia	Trigger for action
+ *
+ * @returns toggle_upcall_ret_t
+ */
+static toggle_upcall_ret_t
+toggle_scale(const char *name _is_unused, const char *value, unsigned flags, ia_t ia)
+{
+    unsigned percent = 100;
+
+    if (value != NULL && *value) {
+	unsigned dpi;
+	bool clamped = false;
+	enum sc_result rv = scale_to_percent(value, &percent, &dpi, &clamped);
+	if (rv < 0 || clamped) {
+	    popup_an_error((rv < 0)? "Invalid scale syntax": "Scale value out of range");
+	    return TU_FAILURE;
+	}
+    }
+    if (!screen_safe_to_reconfigure()) {
+	popup_an_error("%s(%s): Screen reconfiguration already pending", AnSet, ResScale);
+	return TU_FAILURE;
+    }
+
+    do_rescale(percent, SR_TOGGLE);
+    return TU_SUCCESS;
+}
+
+/**
+ * @brief Canonical representation of the window scale, for toggle operations.
+ *
+ * @param[in] res	Current resource value (ignored)
+ *
+ * @returns Canonical representation
+ */
+static const char *
+canonical_scale(const char *res)
+{
+    return txAsprintf("%u%%", screen_get_scale());
+}
+
+/**
+ * @brief The screen is now unsafe (or safe again) for reconfiguration.
+ *
+ * @param[in] is_unsafe	True if screen reconfiguration is unsafe.
+ */
+static void
+menubar_unsafe(bool is_unsafe)
+{
+    Widget b = find_widget(pFONTS);
+    if (b != NULL) {
+	XtVaSetValues(b, XtNsensitive, !is_unsafe, NULL);
+    }
+    if ((b = find_widget(pMODELS)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, !PCONNECTED && !is_unsafe, NULL);
+    }
+    if ((b = find_widget(pCODEPAGE)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, !is_unsafe, NULL);
+    }
+    if ((b = find_widget(pEXTENDED)) != NULL) {
+	XtVaSetValues(b, XtNsensitive, !PCONNECTED && !is_unsafe, NULL);
+    }
+}
+
+/**
+ * @brief The main window is moving. Move the dialogs.
+ *
+ * @param[in] moving	Ignored
+ */
+static void
+menubar_moving(bool moving _is_unused)
+{
+    for (unsigned int i = 0; i < array_count(dialogs); i++) {
+	Widget w = find_dialog(dialogs[i].name);
+	if (w != NULL && form_popped_up(dialogs[i].fctx)) {
+	    XtPopdown(w);
+	    popup_popup(w, XtGrabExclusive);
 	}
     }
 }
@@ -2732,6 +3338,12 @@ menubar_toggle_notify(const char *name, enum resource_type type, void **value, i
 void
 menubar_register(void)
 {
+    static action_table_t actions[] = {
+	{ AnSave, Save_action, ACTION_KE }
+    };
+
+    register_actions(actions, array_count(actions));
+
     /* Register interest in state transtions. */
     register_schange(ST_3270_MODE, menubar_in3270);
     register_schange(ST_LINE_MODE, menubar_linemode);
@@ -2742,8 +3354,12 @@ menubar_register(void)
     register_schange(ST_KBD_DISABLE, menubar_keyboard_disable);
     register_schange(ST_SECURE, menubar_secure);
     register_schange(ST_FULLSCREEN, menubar_fullscreen);
+    register_schange(ST_UNSAFE, menubar_unsafe);
+    register_schange(ST_MOVING, menubar_moving);
+
+    /* Register our togles. */
+    register_extended_toggle(ResScale, toggle_scale, NULL, canonical_scale, (void **)&appres.interactive.scale, XRM_STRING);
 
     /* Register for extended toggle notifications. */
     register_extended_toggle_notify(menubar_toggle_notify);
 }
-

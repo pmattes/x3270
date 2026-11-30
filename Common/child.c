@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2001-2009, 2013, 2015, 2018-2020 Paul Mattes.
+ * Copyright (c) 2001-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -98,7 +98,7 @@ static void cr_output(iosrc_t fd, ioid_t id);
 #endif /*]*/
 
 static void
-init_child(void)
+init_child(bool suppress_stderr)
 {
 #if defined(_WIN32) /*[*/
     SECURITY_ATTRIBUTES sa;
@@ -117,18 +117,22 @@ init_child(void)
 	child_broken = true;
 	return;
     }
-    if (pipe(child_errpipe) < 0) {
-	popup_an_errno(errno, "pipe()");
-	close(child_outpipe[0]);
-	close(child_outpipe[1]);
-	child_broken = true;
-	return;
+    if (!suppress_stderr) {
+	if (pipe(child_errpipe) < 0) {
+	    popup_an_errno(errno, "pipe()");
+	    close(child_outpipe[0]);
+	    close(child_outpipe[1]);
+	    child_broken = true;
+	    return;
+	}
     }
     vtrace("init_child: child_outpipe is %d %d\n", child_outpipe[0], child_outpipe[1]);
 
     /* Make sure their read ends are closed in child processes. */
     fcntl(child_outpipe[0], F_SETFD, 1);
-    fcntl(child_errpipe[0], F_SETFD, 1);
+    if (!suppress_stderr) {
+	fcntl(child_errpipe[0], F_SETFD, 1);
+    }
 
     /* Initialize the pop-ups. */
     child_popup_init();
@@ -136,8 +140,10 @@ init_child(void)
     /* Express interest in their output. */
     child_stdout.fd = child_outpipe[0];
     child_stdout.input_id = AddInput(child_outpipe[0], child_output);
-    child_stderr.fd = child_errpipe[0];
-    child_stderr.input_id = AddInput(child_errpipe[0], child_error);
+    if (!suppress_stderr) {
+	child_stderr.fd = child_errpipe[0];
+	child_stderr.input_id = AddInput(child_errpipe[0], child_error);
+    }
 
 #else /*][*/
 
@@ -232,13 +238,13 @@ init_child(void)
  * Returns -1 for an error, 0 for child context, pid for parent context.
  */
 int
-fork_child(void)
+fork_child(bool suppress_stderr)
 {
     pid_t pid;
 
     /* Do initialization, if it hasn't been done already. */
     if (!child_initted) {
-	init_child();
+	init_child(suppress_stderr);
     }
 
     /* If output was being dumped, turn it back on now. */
@@ -252,8 +258,12 @@ fork_child(void)
 	/* Child. */
 	dup2(child_outpipe[1], 1);
 	close(child_outpipe[1]);
-	dup2(child_errpipe[1], 2);
-	close(child_errpipe[1]);
+	if (suppress_stderr) {
+	    dup2(open("/dev/null", O_WRONLY), 2);
+	} else {
+	    dup2(child_errpipe[1], 2);
+	    close(child_errpipe[1]);
+	}
     }
     return pid;
 }
@@ -265,7 +275,7 @@ get_child_handles(HANDLE *out, HANDLE *err)
 
     /* Do initialization, if it hasn't been done already. */
     if (!child_initted) {
-	init_child();
+	init_child(false);
     }
 
     /* If output was being dumped, turn it back on now. */

@@ -213,6 +213,7 @@
 #define ResRpq			"rpq"
 #define ResRprnt		"rprnt"
 #define ResSaveLines		"saveLines"
+#define ResScale		"scale"
 #define ResSchemeList		"schemeList"
 #define ResScreenTrace		"screenTrace"
 #define ResScreenTraceFile	"screenTraceFile"
@@ -316,6 +317,7 @@
 #define DotProxy		"." ResProxy
 #define DotReconnect		"." ResReconnect
 #define DotSaveLines		"." ResSaveLines
+#define DotScale		"." ResScale
 #define DotScripted		"." ResScripted
 #define DotScriptPort		"." ResScriptPort
 #define DotScriptPortOnce	"." ResScriptPortOnce
@@ -477,6 +479,7 @@
 #define ClsRprnt		"Rprnt"
 #define ClsSaveLines		"SaveLines"
 #define ClsSbcsCgcsgid		"SbcsSgcsgid"
+#define ClsScale		"Scale"
 #define ClsScreenTrace		"ScreenTrace"
 #define ClsScreenTraceFile	"ScreenTraceFile"
 #define ClsScreenTraceTarget	"ScreenTraceTarget"
@@ -591,6 +594,7 @@
 #define OptReconnect		"-reconnect"
 #define OptReverseVideo		"-rv"
 #define OptSaveLines		"-sl"
+#define OptScale		"-scale"
 #define OptSecure		"-secure"
 #define OptScripted		"-script"
 #define OptScriptPort		"-scriptport"

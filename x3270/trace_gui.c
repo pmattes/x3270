@@ -45,11 +45,13 @@
 #include "toggles.h"
 #include "trace.h"
 #include "trace_gui.h"
+#include "utils.h"
 #include "xmenubar.h"
 #include "xpopups.h"
 
 /* Statics */
-static Widget trace_shell;
+static Widget trace_shell = NULL;
+static fctx_t trace_fctx = NULL;
 
 /* Pop up an info about a bogus trace file maximum size. */
 void
@@ -78,6 +80,57 @@ tracefile_callback(Widget w, XtPointer client_data,
     }
 }
 
+/**
+ * @brief Create the trace pop-up.
+ */
+static void
+create_trace_popup(void)
+{
+    if (trace_shell == NULL) {
+	trace_shell = create_form_popup("trace", tracefile_callback, NULL,
+		FORM_NO_WHITE, &trace_fctx);
+    }
+}
+
+/**
+ * @brief Callback for rescaling.
+ *
+ * @param[in] value	Unused
+ */
+static void
+trace_gui_rescale(bool value _is_unused)
+{
+    if (trace_shell != NULL) {
+	bool popped_up = form_popped_up(trace_fctx);
+	dstate_t dstate = 0;
+	if (popped_up) {
+	    dstate = save_dstate(form_dctx(trace_fctx));
+	}
+	XtDestroyWidget(trace_shell);
+	trace_shell = NULL;
+	if (popped_up) {
+	    create_trace_popup();
+	    popup_popup(trace_shell, XtGrabExclusive);
+	    restore_dstate(dstate, form_dctx(trace_fctx));
+	    free_dstate(dstate);
+	}
+    }
+}
+
+/**
+ * @brief The main window is moving.
+ *
+ * @param[in] value     Unused
+ */
+static void
+trace_gui_moving(bool value _is_unused)
+{
+    if (trace_shell != NULL && form_popped_up(trace_fctx)) {
+        XtPopdown(trace_shell);
+        popup_popup(trace_shell, XtGrabExclusive);
+    }
+}
+
 /*
  * Tracing has been started. Pop up the dialog, if appropriate.
  * Returns true for dialog up, false to go ahead and start tracing.
@@ -85,16 +138,21 @@ tracefile_callback(Widget w, XtPointer client_data,
 bool
 trace_gui_on(int reason, enum toggle_type tt, const char *tracefile)
 {
+    static bool trace_gui_registered = false;
+
     if (tt != TT_XMENU || tt == TT_ACTION) {
 	/* Start tracing now. */
 	return false;
     }
 
+    if (!trace_gui_registered) {
+	register_schange(ST_RESCALE, trace_gui_rescale);
+	register_schange(ST_MOVING, trace_gui_moving);
+	trace_gui_registered = true;
+    }
+
     if (trace_shell == NULL) {
-	trace_shell = create_form_popup("trace",
-		tracefile_callback,
-		NULL,
-		FORM_NO_WHITE);
+	create_trace_popup();
 	XtVaSetValues(XtNameToWidget(trace_shell, ObjDialog),
 		XtNvalue, tracefile,
 		NULL);

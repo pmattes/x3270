@@ -186,7 +186,7 @@ Asprintf(const char *fmt, ...)
     char *copy;
 
     va_start(ap, fmt);
-    (void) vasprintf(&ret, fmt, ap);
+    (void) !!vasprintf(&ret, fmt, ap);
     va_end(ap);
 
     copy = Malloc(strlen(ret) + 1);
@@ -210,7 +210,7 @@ txAsprintf(const char *fmt, ...)
     char *copy;
 
     va_start(ap, fmt);
-    (void) vasprintf(&ret, fmt, ap);
+    (void) !!vasprintf(&ret, fmt, ap);
     va_end(ap);
 
     copy = Malloc(strlen(ret) + 1);
@@ -232,6 +232,7 @@ txdFree(void *buf)
     txa_block_t *l = (txa_block_t *)Malloc(sizeof(txa_block_t));
     l->next = txa_block_list;
     l->buf = buf;
+    txa_block_list = l;
     return buf;
 }
 

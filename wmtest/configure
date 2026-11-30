@@ -1,0 +1,67 @@
+#!/bin/sh
+
+# Configure script for wmtest.
+
+set -e
+
+CC=${CC-cc}
+CFLAGS=${CFLAGS-}
+CPPFLAGS=${CPPFLAGS-}
+LDFLAGS=${LDFLAGS-}
+LIBS=${LIBS-"-lXt -lX11"}
+
+usage()
+{
+    echo "Usage: ./configure [CC=compiler] [CFLAGS=flags] [CPPFLAGS=flags]" >&2
+    echo "                  [LDFLAGS=flags] [LIBS=libs]" >&2
+    exit 1
+}
+
+for argument in "$@"; do
+    case "$argument" in
+        CC=*|CFLAGS=*|CPPFLAGS=*|LDFLAGS=*|LIBS=*)
+            eval "$argument"
+            ;;
+        --help)
+            usage
+            ;;
+        *)
+            echo "configure: unknown option: $argument" >&2
+            usage
+            ;;
+    esac
+done
+
+rm -f conftest.c conftest
+cat > conftest.c <<'EOF'
+#include <X11/Intrinsic.h>
+
+int
+main(void)
+{
+    XtAppContext context;
+    char *argv[] = { "conftest", NULL };
+    int argc = 1;
+
+    XtVaAppInitialize(&context, "Conftest", NULL, 0, &argc, argv, NULL, NULL);
+    return 0;
+}
+EOF
+
+if ! "$CC" $CPPFLAGS $CFLAGS $LDFLAGS -o conftest conftest.c $LIBS \
+        >/dev/null 2>conftest.err; then
+    cat conftest.err >&2
+    rm -f conftest.c conftest conftest.err
+    echo "configure: cannot compile and link an Xt application" >&2
+    exit 1
+fi
+rm -f conftest.c conftest conftest.err
+
+sed \
+    -e "s|@CC@|$CC|g" \
+    -e "s|@CFLAGS@|$CFLAGS|g" \
+    -e "s|@CPPFLAGS@|$CPPFLAGS|g" \
+    -e "s|@LDFLAGS@|$LDFLAGS|g" \
+    -e "s|@LIBS@|$LIBS|g" \
+    Makefile.in > Makefile
+echo "configure: created Makefile"

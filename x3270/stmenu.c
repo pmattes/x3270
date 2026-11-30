@@ -55,6 +55,7 @@
 #include "toggles.h"
 #include "trace.h"
 #include "screentrace.h"
+#include "utils.h"
 #include "xmenubar.h"
 #include "xpopups.h"
 
@@ -67,6 +68,9 @@
 
 static Widget stmenu_shell = NULL;
 static Widget stmenu_form;
+static stmp_t last_stmp;
+static dctx_t stmenu_dctx = NULL;
+static bool stmenu_popped_up = false;
 
 static bool continuously_flag = true;	/* save continuously */
 static Widget continuously_toggle = NULL;
@@ -89,6 +93,8 @@ static Widget print_command = NULL;
 static ptype_t s_text = P_TEXT;
 static ptype_t s_html = P_HTML;
 static ptype_t s_rtf = P_RTF;
+
+static bool stmenu_defaults_initted = false;
 
 /* Called when OK is pressed in the screentrace popup. */
 static void
@@ -129,6 +135,36 @@ stmenu_popup_callback(Widget w _is_unused, XtPointer client_data _is_unused,
     XawTextDisplayCaret(filename, file_flag);
     XawTextDisplayCaret(print_command, !file_flag);
     XtSetKeyboardFocus(stmenu_form, file_flag? filename: print_command);
+    stmenu_popped_up = true;
+}
+
+/**
+ * @brief Screentrace pop-up popping down.
+ *
+ * @param[in] w			Unused
+ * @param[in] client_data	Unused
+ * @param[in] call_data		Unused
+ */
+static void
+stmenu_popdown_callback(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
+    stmenu_popped_up = false;
+}
+
+/**
+ * @brief Screentrace pop-up being destroyed.
+ *
+ * @param[in] w			Unused
+ * @param[in] client_data	Unused
+ * @param[in] call_data		Unused
+ */
+static void
+stmenu_destroy_callback(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
+    stmenu_shell = NULL;
+    stmenu_popped_up = false;
 }
 
 /* Continuously/Once toggle callback. */
@@ -201,6 +237,45 @@ toggle_ptype(Widget w _is_unused, XtPointer client_data,
     XtFree(d);
 }
 
+/**
+ * @brief Callback for rescaling.
+ *
+ * @param[in] value     Unused
+ */
+static void
+stmenu_rescale(bool value _is_unused)
+{
+    if (stmenu_shell != NULL) {
+	dstate_t dstate = NULL;
+        bool popped_up = stmenu_popped_up;
+        if (popped_up) {
+            dstate = save_dstate(stmenu_dctx);
+	}
+
+        XtDestroyWidget(stmenu_shell);
+
+	if (popped_up) {
+	    stmenu_popup(last_stmp);
+	    restore_dstate(dstate, stmenu_dctx);
+            free_dstate(dstate);
+	}
+    }
+}
+
+/**
+ * @brief The main window is moving.
+ *
+ * @param[in] value     Unused
+ */
+static void
+stmenu_moving(bool value _is_unused)
+{
+    if (stmenu_shell != NULL && stmenu_popped_up) {
+        XtPopdown(stmenu_shell);
+        popup_popup(stmenu_shell, XtGrabExclusive);
+    }
+}
+
 /*
  * Initialize the screentrace (Save Screens) pop-up.
  *
@@ -221,29 +296,44 @@ toggle_ptype(Widget w _is_unused, XtPointer client_data,
 void
 init_screentrace_popup(void)
 {
+    static bool stmenu_registered = false;
     Widget w = NULL;
     Widget confirm_button, cancel_button;
     char *d;
     XawTextBlock b;
 
+    if (!stmenu_registered) {
+        register_schange(ST_RESCALE, stmenu_rescale);
+        register_schange(ST_MOVING, stmenu_moving);
+        stmenu_registered = true;
+    }
+
     /* Get the defaults. */
-    file_flag = trace_get_screentrace_target() == TSS_FILE;
-    stm_ptype = trace_get_screentrace_type();
+    if (!stmenu_defaults_initted) {
+	file_flag = trace_get_screentrace_target() == TSS_FILE;
+	stm_ptype = trace_get_screentrace_type();
+	stmenu_defaults_initted = true;
+    }
 
     /* Create the popup. */
     stmenu_shell = XtVaCreatePopupShell(
 	    "screenTracePopup", transientShellWidgetClass, toplevel,
+	    XtNtransientFor, toplevel,
 	    NULL);
     XtAddCallback(stmenu_shell, XtNpopupCallback, place_popup,
 	    (XtPointer) CenterP);
-    XtAddCallback(stmenu_shell, XtNpopupCallback, stmenu_popup_callback,
-	    NULL);
-    XtOverrideTranslations(stmenu_shell, common_translations(true));
+    XtAddCallback(stmenu_shell, XtNpopupCallback, stmenu_popup_callback, NULL);
+    XtAddCallback(stmenu_shell, XtNpopdownCallback, stmenu_popdown_callback, NULL);
+    XtAddCallback(stmenu_shell, XtNdestroyCallback, stmenu_destroy_callback, NULL);
+    XtOverrideTranslations(stmenu_shell, common_translations());
 
     /* Create a form in the popup. */
     stmenu_form = XtVaCreateManagedWidget(
 	    ObjDialog, formWidgetClass, stmenu_shell,
 	    NULL);
+
+    /* Set up the dialog context. */
+    dialog_alloc(stmenu_shell, stmenu_form, &stmenu_dctx);
 
     /* Create the Continuously/Once radio buttons. */
     continuously_toggle = XtVaCreateManagedWidget(
@@ -305,6 +395,10 @@ init_screentrace_popup(void)
 	    XtNhorizDistance, 0,
 	    XtNsensitive, file_flag,
 	    NULL);
+    dialog_register_sensitivity(stmenu_dctx, filename,
+	    NULL, false,
+	    NULL, false,
+	    NULL, false);
     dialog_match_dimension(filename_label, filename, XtNheight);
     w = XawTextGetSource(filename);
     if (w == NULL) {
@@ -394,6 +488,10 @@ init_screentrace_popup(void)
 	    XtNhorizDistance, 0,
 	    XtNsensitive, !file_flag,
 	    NULL);
+    dialog_register_sensitivity(stmenu_dctx, print_command,
+	    NULL, false,
+	    NULL, false,
+	    NULL, false);
     dialog_match_dimension(print_command_label, print_command, XtNheight);
     dialog_match_dimension(filename_label, print_command_label, XtNwidth);
     w = XawTextGetSource(print_command);
@@ -447,6 +545,7 @@ stmenu_popup(stmp_t stmp)
     if (stmenu_shell == NULL) {
 	init_screentrace_popup();
     }
+    last_stmp = stmp;
 
     switch (stmp) {
     case STMP_AS_IS:

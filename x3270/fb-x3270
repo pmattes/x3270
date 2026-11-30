@@ -149,21 +149,21 @@ x3270.charsetList:	U.S. English (CP 037): us-intl\n\
 			United Kingdom (CP 285): uk\n
 ! Fonts listed on the Options menu and for screen resizing
 x3270.emulatorFontList.3270cg-1a,3270cg-1,iso10646-1,iso8859-1: \
-			3270 Font (14 point): #resize 3270\n\
-			8-point Font: #resize 3270gt8\n\
-			12-point Font: #resize 3270-12\n\
-			16-point Font: #resize 3270gt16\n\
-			20-point Font: #resize 3270-20\n\
-			24-point Font: #resize 3270gt24\n\
-			32-point Font: #resize 3270gt32
+			8-point 3270: #resize 3270gt8\n\
+			12-point 3270: #resize 3270-12\n\
+			14-point 3270: #resize 3270\n\
+			16-point 3270: #resize 3270gt16\n\
+			20-point 3270: #resize 3270-20\n\
+			24-point 3270: #resize 3270gt24\n\
+			32-point 3270: #resize 3270gt32
 x3270.emulatorFontList.3270cg-1a,3270cg-1,iso10646-1,iso8859-15: \
-			3270 Font (14 point): #resize 3270\n\
-			8-point Font: #resize 3270gt8\n\
-			12-point Font: #resize 3270-12\n\
-			16-point Font: #resize 3270gt16\n\
-			20-point Font: #resize 3270-20\n\
-			24-point Font: #resize 3270gt24\n\
-			32-point Font: #resize 3270gt32
+			8-point 3270: #resize 3270gt8\n\
+			12-point 3270: #resize 3270-12\n\
+			14-point 3270: #resize 3270\n\
+			16-point 3270: #resize 3270gt16\n\
+			20-point 3270: #resize 3270-20\n\
+			24-point 3270: #resize 3270gt24\n\
+			32-point 3270: #resize 3270gt32
 x3270.emulatorFontList.3270cg-1a,iso10646-1:       3270
 x3270.emulatorFontList.3270cg-1a,3270cg-1,iso10646-1,iso8859-1+gb2312.1980-0,iso10646-1: \
 			14-point 3270: #resize 3270+-isas-song ti-medium-r-normal--16-160-72-72-c-160-gb2312.1980-0\n\
@@ -970,6 +970,8 @@ x3270.idlePopup*fuzz.label:			Vary time 0..10%
 x3270.printerLuPopup.title:			x3270 Printer Session
 x3270.printerLuPopup.dialog.label:		Enter LU Name
 x3270.printerLuPopup*confirmButton.label:	Start Session
+x3270.scalePopup.title:				Window Scale
+x3270.scalePopup.dialog.label:			Enter scale: 100%-250% or 1x-2.5x
 x3270*optionsMenuButton.label:			Options
 x3270*optionsMenu.label:			Options
 x3270*connectMenuButton.label:			Connect
@@ -981,6 +983,7 @@ x3270*helpButton.label:				Help
 x3270*otherHostOption.label:			Other...
 x3270*togglesOption.label:			Toggles
 x3270*fontsOption.label:			Font
+x3270*fontByFamilyOption.label:			By Family
 x3270*modelsOption.label:			Screen Size
 x3270*snapOption.label:				Snap Window Size
 x3270*colorsOption.label:			3279 Color Scheme
@@ -1006,11 +1009,13 @@ x3270*crosshairOption.label:			Crosshair Cursor
 x3270*visibleControlOption.label:		Visible Control Chars
 x3270*underlineCursorOption.label:		Underline Cursor
 x3270*blockCursorOption.label:			Block Cursor
+x3270*biggerFontOption.label:			Bigger (Ctrl-Plus)
+x3270*smallerFontOption.label:			Smaller (Ctrl-Minus)
 x3270*otherFontOption.label:			Other...
 x3270*lineModeOption.label:			Line Mode
 x3270*characterModeOption.label:		Character Mode
 x3270*extendedDsOption.label:			Extended 3270 Data Stream
-x3270*fullscreenOption.label:			Full Screen Mode
+x3270*fullscreenOption.label:			Full Screen Mode %FULLSCREEN%
 x3270*m3278Option.label:			Monochrome (3278) Emulation
 x3270*m3279Option.label:			Color (3279) Emulation
 x3270*model2Option.label:			Model 2 (80x24)
@@ -1018,6 +1023,13 @@ x3270*model3Option.label:			Model 3 (80x32)
 x3270*model4Option.label:			Model 4 (80x43)
 x3270*model5Option.label:			Model 5 (132x27)
 x3270*oversizeOption.label:			Oversize...
+x3270*scaleOption.label:			Scale Window
+x3270*scale100Option.label:			100%
+x3270*scale125Option.label:			125%
+x3270*scale150Option.label:			150%
+x3270*scale200Option.label:			200%
+x3270*scale250Option.label:			250%
+x3270*scaleOtherOption.label:			Other...
 x3270*saveOption.label:				Save Changed Options
 x3270*alwaysInsertOption.label:			Default Insert Mode
 x3270*selectUrlOption.label:			Open selected URLs
@@ -1100,7 +1112,6 @@ x3270*keyPad*large*font: 	fixed
 x3270*keyPad*small*font:	-*-fixed-medium-r-semicondensed-*-12-*-*
 x3270*value*font:		fixed
 x3270*dataLabel.font:		 -*-courier-medium-r-normal--14-*-100-100-m-*-iso8859-1
-!x3270*smallLabel.font:		5x7
 x3270*smallLabel.font:		6x13
 x3270*filename*font:		fixed
 x3270*kmPopup*text*font:	fixed
@@ -1158,6 +1169,7 @@ x3270*modelsMenu*background:			grey
 x3270*colorsMenu*background:			grey
 x3270*codepageMenu*background:			grey
 x3270*printerMenu*background:			grey
+x3270*scaleMenu*background:			grey
 #endif
 ! (COLOR)
 x3270*fileMenu.borderWidth:			2
@@ -1183,19 +1195,6 @@ x3270*colorsMenu.borderColor:			grey40
 x3270*codepageMenu.borderColor:			grey40
 #endif
 ! (COLOR)
-x3270*fileMenu*leftMargin:			20
-x3270*fileMenu*rightMargin:			20
-x3270*optionsMenu*rightMargin:			20
-x3270*togglesMenu*leftMargin:			20
-x3270*fontsMenu*leftMargin:			20
-x3270*fontsMenu*rightMargin:			20
-x3270*modelsMenu*leftMargin:			20
-x3270*colorsMenu*leftMargin:			20
-x3270*colorsMenu*rightMargin:			20
-x3270*codepageMenu*leftMargin:			20
-x3270*codepageMenu*rightMargin:			20
-x3270*hostMenu*rightMargin:			20
-x3270*macrosMenu*rightMargin:			20
 !
 ! Confirm and cancel buttons
 !  borderWidth and borderColor are never specified anywhere else, so these
@@ -1298,24 +1297,11 @@ x3270.kmPopup*text.width:			500
 ! code changes
 x3270.translations: #override \n\
 	<Message>WM_PROTOCOLS:		PA-WMProtocols()\n\
-	<KeymapNotify>:			PA-KeymapNotify()\n\
 	<PropertyNotify>WM_STATE:	PA-StateChanged()\n\
 	<FocusIn>:			PA-Focus()\n\
 	<FocusOut>:			PA-Focus()\n\
 	<ConfigureNotify>:		PA-ConfigureNotify()
 x3270.container.translations: #override \n\
-	<KeyPress>Shift_L:		PA-Shift()\n\
-	<KeyRelease>Shift_L:		PA-Shift()\n\
-	<KeyPress>Shift_R:		PA-Shift()\n\
-	<KeyRelease>Shift_R:		PA-Shift()\n\
-	<KeyPress>Meta_L:		PA-Shift()\n\
-	<KeyRelease>Meta_L:		PA-Shift()\n\
-	<KeyPress>Meta_R:		PA-Shift()\n\
-	<KeyRelease>Meta_R:		PA-Shift()\n\
-	<KeyPress>Alt_L:		PA-Shift()\n\
-	<KeyRelease>Alt_L:		PA-Shift()\n\
-	<KeyPress>Alt_R:		PA-Shift()\n\
-	<KeyRelease>Alt_R:		PA-Shift()\n\
 	:<Key>:				Default()\n\
 	:<BtnDown>:			Default()\n\
 	:<BtnUp>:			Default()
@@ -1323,18 +1309,6 @@ x3270*screen.translations:		#override \n\
 	<Expose>:			PA-Expose()\n\
 	<VisibilityNotify>:		PA-VisibilityNotify()\n\
 	<GraphicsExpose>:		PA-GraphicsExpose()\n\
-	<KeyPress>Shift_L:		PA-Shift()\n\
-	<KeyRelease>Shift_L:		PA-Shift()\n\
-	<KeyPress>Shift_R:		PA-Shift()\n\
-	<KeyRelease>Shift_R:		PA-Shift()\n\
-	<KeyPress>Meta_L:		PA-Shift()\n\
-	<KeyRelease>Meta_L:		PA-Shift()\n\
-	<KeyPress>Meta_R:		PA-Shift()\n\
-	<KeyRelease>Meta_R:		PA-Shift()\n\
-	<KeyPress>Alt_L:		PA-Shift()\n\
-	<KeyRelease>Alt_L:		PA-Shift()\n\
-	<KeyPress>Alt_R:		PA-Shift()\n\
-	<KeyRelease>Alt_R:		PA-Shift()\n\
 	:<Key>:				Default()\n\
 	:<BtnDown>:			Default()\n\
 	:<BtnUp>:			Default()
@@ -1342,22 +1316,11 @@ x3270icon.translations:			#override \n\
 	<Expose>:			PA-Expose()
 x3270.keypadPopup.translations: #override \n\
 	<Message>WM_PROTOCOLS:		PA-WMProtocols()\n\
-	<KeymapNotify>:			PA-KeymapNotify()\n\
 	<Enter>:			PA-EnterLeave()\n\
 	<Leave>:			PA-EnterLeave()
 x3270.keypadPopup.container.translations: #override \n\
-	<KeyPress>Shift_L:		PA-Shift()\n\
-	<KeyRelease>Shift_L:		PA-Shift()\n\
-	<KeyPress>Shift_R:		PA-Shift()\n\
-	<KeyRelease>Shift_R:		PA-Shift()\n\
-	<KeyPress>Meta_L:		PA-Shift()\n\
-	<KeyRelease>Meta_L:		PA-Shift()\n\
-	<KeyPress>Meta_R:		PA-Shift()\n\
-	<KeyRelease>Meta_R:		PA-Shift()\n\
-	<KeyPress>Alt_L:		PA-Shift()\n\
-	<KeyRelease>Alt_L:		PA-Shift()\n\
-	<KeyPress>Alt_R:		PA-Shift()\n\
-	<KeyRelease>Alt_R:		PA-Shift()\n\
+	<FocusIn>:			PA-Focus()\n\
+	<FocusOut>:			PA-Focus()\n\
 	:<Key>:				Default()
 x3270.errorPopup*translations:		#override \n\
 	<Key>Return:			PA-confirm()
@@ -1388,95 +1351,32 @@ x3270.ftPopup*value.translations:	#override \n\
 	Ctrl<Key>U:			select-all(DUMMY) delete-selection()\n\
 	Ctrl<Key>C:			PA-dialog-copy(CLIPBOARD)\n\
 	Ctrl<Key>V:			insert-selection(CLIPBOARD)\n\
-	<Key>Delete:			delete-next-character()
+	<Key>Delete:			delete-next-character()\n\
+	<Key>Escape:			PA-cancel()
+x3270.ftOverwritePopup*translations:	#override \n\
+	<Key>Return:			PA-confirm()\n\
+	<Key>Escape:			PA-cancel()
 x3270.idlePopup*value.translations:	#override \n\
 	<Key>Return:			PA-dialog-next()\n\
 	<Key>Tab:			PA-dialog-next()\n\
 	<Btn1Down>:			PA-dialog-focus() select-start()\n\
-	Ctrl<Key>U:			select-all(DUMMY) delete-selection()
+	Ctrl<Key>U:			select-all(DUMMY) delete-selection()\n\
+	<Key>Escape:			PA-cancel()
 x3270.screenTracePopup*value.translations:	#override \n\
 	<Key>Return:			PA-confirm()\n\
 	Ctrl<Key>U:			select-all(DUMMY) delete-selection()\n\
 	Ctrl<Key>C:			PA-dialog-copy(CLIPBOARD)\n\
 	Ctrl<Key>V:			insert-selection(CLIPBOARD)\n\
-	<Key>Delete:			delete-next-character()
+	<Key>Delete:			delete-next-character()\n\
+	<Key>Escape:			PA-cancel()
 x3270*value.translations:		#override \n\
 	<Key>Return:			PA-confirm()\n\
 	Ctrl<Key>U:			select-all(DUMMY) delete-selection()\n\
 	Ctrl<Key>C:			PA-dialog-copy(CLIPBOARD)\n\
 	Ctrl<Key>V:			insert-selection(CLIPBOARD)\n\
-	<Key>Delete:			delete-next-character()
+	<Key>Delete:			delete-next-character()\n\
+	<Key>Escape:			PA-cancel()
 x3270*value.width:			300
-! Workaround for Xaw MenuButton bug that keeps menu items from highlighting
-! when CapsLock or NumLock are down.  Technically, this would require
-! translations for all permutations of all 8 modifiers: shift, lock, control,
-! mod1, mod2, mod3, mod4 and mod5.  However, we will leave out shift and
-! control, since they are "voluntary" key presses and would quadruple the
-! size of this resource.
-x3270*MenuButton.translations:	#override \n\
-	Lock<BtnDown>:				reset() PopupMenu()\n\
-	Mod1<BtnDown>:				reset() PopupMenu()\n\
-	Lock Mod1<BtnDown>:			reset() PopupMenu()\n\
-	Mod2<BtnDown>:				reset() PopupMenu()\n\
-	Lock Mod2<BtnDown>:			reset() PopupMenu()\n\
-	Mod1 Mod2<BtnDown>:			reset() PopupMenu()\n\
-	Lock Mod1 Mod2<BtnDown>:		reset() PopupMenu()\n\
-	Mod3<BtnDown>:				reset() PopupMenu()\n\
-	Lock Mod3<BtnDown>:			reset() PopupMenu()\n\
-	Mod1 Mod3<BtnDown>:			reset() PopupMenu()\n\
-	Lock Mod1 Mod3<BtnDown>:		reset() PopupMenu()\n\
-	Mod2 Mod3<BtnDown>:			reset() PopupMenu()\n\
-	Lock Mod2 Mod3<BtnDown>:		reset() PopupMenu()\n\
-	Mod1 Mod2 Mod3<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod1 Mod2 Mod3<BtnDown>:		reset() PopupMenu()\n\
-	Mod4<BtnDown>:				reset() PopupMenu()\n\
-	Lock Mod4<BtnDown>:			reset() PopupMenu()\n\
-	Mod1 Mod4<BtnDown>:			reset() PopupMenu()\n\
-	Lock Mod1 Mod4<BtnDown>:		reset() PopupMenu()\n\
-	Mod2 Mod4<BtnDown>:			reset() PopupMenu()\n\
-	Lock Mod2 Mod4<BtnDown>:		reset() PopupMenu()\n\
-	Mod1 Mod2 Mod4<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod1 Mod2 Mod4<BtnDown>:		reset() PopupMenu()\n\
-	Mod3 Mod4<BtnDown>:			reset() PopupMenu()\n\
-	Lock Mod3 Mod4<BtnDown>:		reset() PopupMenu()\n\
-	Mod1 Mod3 Mod4<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod1 Mod3 Mod4<BtnDown>:		reset() PopupMenu()\n\
-	Mod2 Mod3 Mod4<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod2 Mod3 Mod4<BtnDown>:		reset() PopupMenu()\n\
-	Mod1 Mod2 Mod3 Mod4<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod1 Mod2 Mod3 Mod4<BtnDown>:	reset() PopupMenu()\n\
-	Mod5<BtnDown>:				reset() PopupMenu()\n\
-	Lock Mod5<BtnDown>:			reset() PopupMenu()\n\
-	Mod1 Mod5<BtnDown>:			reset() PopupMenu()\n\
-	Lock Mod1 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Mod2 Mod5<BtnDown>:			reset() PopupMenu()\n\
-	Lock Mod2 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Mod1 Mod2 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod1 Mod2 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Mod3 Mod5<BtnDown>:			reset() PopupMenu()\n\
-	Lock Mod3 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Mod1 Mod3 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod1 Mod3 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Mod2 Mod3 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod2 Mod3 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Mod1 Mod2 Mod3 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod1 Mod2 Mod3 Mod5<BtnDown>:	reset() PopupMenu()\n\
-	Mod4 Mod5<BtnDown>:			reset() PopupMenu()\n\
-	Lock Mod4 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Mod1 Mod4 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod1 Mod4 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Mod2 Mod4 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod2 Mod4 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Mod1 Mod2 Mod4 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod1 Mod2 Mod4 Mod5<BtnDown>:	reset() PopupMenu()\n\
-	Mod3 Mod4 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod3 Mod4 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Mod1 Mod3 Mod4 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod1 Mod3 Mod4 Mod5<BtnDown>:	reset() PopupMenu()\n\
-	Mod2 Mod3 Mod4 Mod5<BtnDown>:		reset() PopupMenu()\n\
-	Lock Mod2 Mod3 Mod4 Mod5<BtnDown>:	reset() PopupMenu()\n\
-	Mod1 Mod2 Mod3 Mod4 Mod5<BtnDown>:	reset() PopupMenu()\n\
-	Lock Mod1 Mod2 Mod3 Mod4 Mod5<BtnDown>:	reset() PopupMenu()
 !
 ! Compose-key map for APL.
 x3270.composeMap.apl: \

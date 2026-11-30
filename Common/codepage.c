@@ -68,6 +68,7 @@
 #endif
 
 /* Globals. */
+bool codepage_initted = false;
 bool codepage_changed = false;
 #define DEFAULT_CGEN	0x02b90000
 #define DEFAULT_CSET	0x00000025
@@ -174,6 +175,7 @@ codepage_init(const char *cpname)
 	return rc;
     }
 
+    codepage_initted = true;
     return CS_OKAY;
 }
 
@@ -318,18 +320,23 @@ static enum cs_result
 codepage_init2(const char *cpname, const char *realname, const char *codepage,
 	const char *cgcsgid, bool is_dbcs)
 {
+    bool old_dbcs = dbcs;
+
     /* Can't swap DBCS modes while connected. */
     if (IN_3270 && is_dbcs != dbcs) {
 	popup_an_error("Cannot change DBCS modes while connected");
 	return CS_ILLEGAL;
     }
 
+    /*
+     * The display-character-set setup rebuilds the Font menu, so it needs
+     * the mode it is setting up, not the previous mode.
+     */
+    dbcs = is_dbcs;
     if (!screen_new_display_charsets(realname)) {
+	dbcs = old_dbcs;
 	return CS_PREREQ;
     }
-
-    /* Set the global DBCS mode. */
-    dbcs = is_dbcs;
 
     /* Set up the cgcsgids. */
     set_cgcsgids(cgcsgid);
@@ -382,6 +389,11 @@ static toggle_upcall_ret_t
 toggle_codepage(const char *name _is_unused, const char *value, unsigned flags _is_unused, ia_t ia _is_unused)
 {
     enum cs_result result;
+
+    if (!codepage_can_change()) {
+	popup_an_error("Cannot change %s", ResCodePage);
+	return TU_FAILURE;
+    }
 
     if (value == NULL) {
 	value = "bracket";

@@ -800,7 +800,7 @@ start_trace_window(const char *path)
 	return;
     }
 
-    switch (tracewindow_pid = fork_child()) {
+    switch (tracewindow_pid = fork_child(true)) {
     case 0:	/* child process */
 	argc = console_args(t, path, &argv, argc);
 	array_add(&argv, argc++, "/bin/sh");
@@ -819,7 +819,7 @@ start_trace_window(const char *path)
 	AddChild(tracewindow_pid, trace_exited);
 	break;
     case -1:	/* error */
-	popup_an_errno(errno, "fork() failed");
+	popup_an_errno(errno, "trace window: fork() failed");
 	break;
     }
 }

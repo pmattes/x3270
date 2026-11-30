@@ -132,6 +132,9 @@ enum st {
     ST_TERMINAL_NAME,	/* terminal name changing */
     ST_TERMINAL_SIZE,	/* screen size changing (live) */
     ST_FULLSCREEN,	/* full-screen mode */
+    ST_RESCALE,		/* screen is rescaling */
+    ST_UNSAFE,		/* screen reconfiguration is unsafe */
+    ST_MOVING,		/* window is moving */
     N_ST
 };
 

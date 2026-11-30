@@ -34,7 +34,6 @@ void Default_xaction(Widget w, XEvent *event, String *params, Cardinal *num_para
 void MouseSelect_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params);
 void MoveCursor_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params);
 void MoveCursor1_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params);
-void PA_Shift_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params);
 void xkybd_register(void);
 void mod_init(void);
 unsigned int xkybd_alt_mask(void);

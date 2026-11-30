@@ -496,7 +496,6 @@ screentrace_resource_setup(void)
     }
     done = true;
 
-    screentrace_default.ptype = P_NONE;
     if (appres.screentrace.type != NULL) {
 	if (!strcasecmp(appres.screentrace.type, "text")) {
 	    screentrace_default.ptype = P_TEXT;
@@ -521,8 +520,11 @@ screentrace_resource_setup(void)
 	}
     }
 
-    screentrace_default.opts = appres.interactive.print_dialog? 0:
-	FPS_NO_DIALOG;
+#if defined(_WIN32) /*[*/
+    screentrace_default.opts = appres.interactive.print_dialog? 0: FPS_NO_DIALOG;
+#else /*][*/
+    screentrace_default.opts = 0;
+#endif /*]*/
 
     screentrace_current = screentrace_default; /* struct copy */
 }

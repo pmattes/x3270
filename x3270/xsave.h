@@ -35,7 +35,6 @@
 extern char *profile_name;
 
 void charset_list_changed(char *charset);
-void merge_profile(XrmDatabase *d, char *session, bool mono);
-void save_args(int argc, char *argv[]);
-void save_init(int argc, char *hostname, char *port);
-bool save_options(char *n);
+bool is_session_file(const char *path);
+String *generate_fallbacks(char *session, bool mono);
+char *save_options(const char *n);

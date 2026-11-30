@@ -40,6 +40,7 @@
 #include "resources.h"
 #include "xappres.h"
 
+#include <X11/Shell.h>
 #include <X11/StringDefs.h>
 
 #include "resourcesc.h"
@@ -130,6 +131,8 @@ XtResource resources[] = {
       offset(rpq), XtRString, 0 },
     { ResOutputQueues, ClsOutputQueues, XtRString, sizeof(char *),
       offset(output_queues), XtRString, 0 },
+    { ResScale, ClsScale, XtRString, sizeof(char *),
+      offset(interactive.scale), XtRString, 0 },
 
     { ResErase, ClsErase, XtRString, sizeof(char *),
       offset(linemode.erase), XtRString, "^?" },
@@ -293,6 +296,8 @@ XtResource xresources[] = {
       offset(preedit_type), XtRString, PT_OVER_THE_SPOT "+1" },
     { ResDpi, ClsDpi, XtRString, sizeof(char *),
       offset(dpi), XtRString, 0 },
+    { XtNgeometry, XtCGeometry, XtRString, sizeof(char *),
+      offset(geometry), XtRString, 0 },
     { ResXQuartzHack, ClsXQuartzHack, XtRBoolean, sizeof(Boolean),
       offset(xquartz_hack), XtRString, "false" },
     { ResFullScreen, ClsFullScreen, XtRBoolean, sizeof(Boolean),
@@ -301,11 +306,6 @@ XtResource xresources[] = {
       offset(maximize), XtRString, "false" },
     { ResUpshiftCaps, ClsUpshiftCaps, XtRBoolean, sizeof(Boolean),
       offset(upshift_caps), XtRString, "true" },
-
-#if defined(USE_APP_DEFAULTS) /*[*/
-    { ResAdVersion, ClsAdVersion, XtRString, sizeof(char *),
-      offset(ad_version), XtRString, 0 },
-#endif /*]*/
 
     { ResMono, ClsMono, XtRBoolean, sizeof(Boolean),
       boffset(interactive.mono), XtRString, ResFalse },
@@ -372,7 +372,7 @@ XtResource xresources[] = {
     { ResTls992, ClsTls992, XtRBoolean, sizeof(Boolean),
       boffset(tls992), XtRString, ResTrue },
     { ResUtEnv, ClsUtEnv, XtRBoolean, sizeof(Boolean),
-      boffset(ut_env), XtRString, ResTrue },
+      boffset(ut_env), XtRString, ResFalse },
     { ResExtendedDataStream, ClsExtendedDataStream, XtRBoolean, sizeof(Boolean),
       boffset(extended_data_stream), XtRString, ResTrue },
     { ResAllowWindowOps, ClsAllowWindowOps, XtRBoolean, sizeof(Boolean),

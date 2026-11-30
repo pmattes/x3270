@@ -34,6 +34,7 @@
 #include "globals.h"
 #include "appres.h"
 
+#include "dialog.h"
 #include "host.h"
 #include "host_gui.h"
 #include "xio.h"

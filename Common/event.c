@@ -32,8 +32,8 @@
 
 #include "globals.h"
 
+#include <assert.h>
 #if defined(WIN32_HEAP_CHECK) /*[*/
-# include <assert.h>
 # include <malloc.h>
 #endif /*]*/
 #include "telnet.h"
@@ -49,15 +49,34 @@ llist_t st_callbacks[N_ST];
 
 static bool schange_initted = false;
 
+static const char *st_name[N_ST] = {
+    "negotiating",
+    "connect",
+    "3270-mode",
+    "line-mode",
+    "remodel",
+    "printer",
+    "exiting",
+    "codepage",
+    "selecting",
+    "secure",
+    "kbd-disable",
+    "terminal-name",
+    "terminal-size",
+    "fullscreen",
+    "rescale",
+    "unsafe",
+    "moving",
+};
+
 /* Callback initialization. */
 static void
 init_schange(void)
 {
     if (!schange_initted) {
-	int i;
-
-	for (i = 0; i < N_ST; i++) {
+	for (int i = 0; i < N_ST; i++) {
 	    llist_init(&st_callbacks[i]);
+	    assert(st_name[i] != NULL);
 	}
 
 	schange_initted = true;
@@ -108,21 +127,6 @@ register_schange(enum st tx, schange_callback_t *func)
 void
 st_changed(enum st tx, bool mode)
 {
-    static const char *st_name[N_ST] = {
-	"negotiating",
-	"connect",
-	"3270-mode",
-	"line-mode",
-	"remodel",
-	"printer",
-	"exiting",
-	"codepage",
-	"selecting",
-	"secure",
-	"kbd-disable",
-	"terminal-name",
-	"terminal-size",
-    };
     struct st_callback *st;
 
     vtrace("st_changed(%s,%s)\n", st_name[tx], mode? "true": "false");

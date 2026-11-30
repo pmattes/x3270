@@ -550,11 +550,6 @@ get_keypad_dimension(const char *name)
 static void
 init_keypad_dimensions(void)
 {
-    static bool done = false;
-
-    if (done) {
-	return;
-    }
     key_height = get_keypad_dimension(ResKeyHeight);
     key_width = get_keypad_dimension(ResKeyWidth);
     pf_width = get_keypad_dimension(ResPfWidth);
@@ -655,8 +650,6 @@ init_keypad_dimensions(void)
 	scaled_list[UP].width = up_width;
 	scaled_list[UP].height = up_height;
     }
-
-    done = true;
 }
 
 Dimension
@@ -854,6 +847,7 @@ keypad_popup_init(void)
 
     keypad_shell = XtVaCreatePopupShell(
 	    "keypadPopup", transientShellWidgetClass, toplevel,
+	    XtNtransientFor, toplevel,
 	    NULL);
     /*XtAddCallback(keypad_shell, XtNpopupCallback, place_popup,
 	(XtPointer)pp);*/
@@ -922,7 +916,7 @@ keypad_set_temp_keymap(XtTranslations trans)
     }
 }
 
-/* Change the baseleve keymap. */
+/* Change the baselevel keymap. */
 void
 keypad_set_keymap(void)
 {

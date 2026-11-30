@@ -56,13 +56,14 @@
 #include "utils.h"
 #include "xmenubar.h"
 #include "xpopups.h"
+#include "xscreen.h"
 
 /* Macros. */
-#define FILE_WIDTH	300	/* width of file name widgets */
-#define MARGIN		3	/* distance from margins to widgets */
-#define CLOSE_VGAP	0	/* distance between paired toggles */
-#define FAR_VGAP	10	/* distance between single toggles and groups */
-#define BUTTON_GAP	5	/* horizontal distance between buttons */
+#define FILE_WIDTH	rescale(300)	/* width of file name widgets */
+#define MARGIN		rescale(3)	/* distance from margins to widgets */
+#define CLOSE_VGAP	0		/* distance between paired toggles */
+#define FAR_VGAP	rescale(10)	/* distance between single toggles and groups */
+#define BUTTON_GAP	rescale(5)	/* horizontal distance between buttons */
 
 /* Globals. */
 
@@ -78,24 +79,59 @@ static char s_seconds = 's';
 static Widget idle_dialog, idle_shell, command_value, timeout_value;
 static Widget enable_toggle, enable_perm_toggle, disable_toggle;
 static Widget hours_toggle, minutes_toggle, seconds_toggle, fuzz_toggle;
-static sr_t *idle_sr = NULL;
+static bool idle_shell_popped_up = false;
+static dctx_t idle_dctx = NULL;
 
 static void idle_cancel(Widget w, XtPointer client_data, XtPointer call_data);
-static void idle_popup_callback(Widget w, XtPointer client_data,
-    XtPointer call_data);
+static void idle_popup_callback(Widget w, XtPointer client_data, XtPointer call_data);
+static void idle_popdown_callback(Widget w, XtPointer client_data, XtPointer call_data);
+static void idle_destroy_callback(Widget w, XtPointer client_data, XtPointer call_data);
 static void idle_popup_init(void);
 static bool idle_start(void);
-static void okay_callback(Widget w, XtPointer call_parms,
-    XtPointer call_data);
-static void toggle_enable(Widget w, XtPointer client_data,
-    XtPointer call_data);
+static void okay_callback(Widget w, XtPointer call_parms, XtPointer call_data);
+static void toggle_enable(Widget w, XtPointer client_data, XtPointer call_data);
 static void mark_toggle(Widget w, Pixmap p);
-static void toggle_hms(Widget w, XtPointer client_data,
-    XtPointer call_data);
-static void toggle_fuzz(Widget w, XtPointer client_data,
-    XtPointer call_data);
+static void toggle_hms(Widget w, XtPointer client_data, XtPointer call_data);
+static void toggle_fuzz(Widget w, XtPointer client_data, XtPointer call_data);
 
 /* "Idle Command" dialog. */
+
+/**
+ * @brief Callback for rescaling.
+ *
+ * @param[in] value     Unused
+ */
+static void
+idle_rescale(bool value _is_unused)
+{
+    if (idle_shell != NULL) {
+	bool idle_shell_was_popped_up = idle_shell_popped_up;
+	dstate_t dstate = 0;
+	if (idle_shell_was_popped_up) {
+	    dstate = save_dstate(idle_dctx);
+	}
+        XtDestroyWidget(idle_shell);
+	if (idle_shell_was_popped_up) {
+	    popup_idle();
+	    restore_dstate(dstate, idle_dctx);
+	    free_dstate(dstate);
+	}
+    }
+}
+
+/**
+ * @brief The main window is moving.
+ *
+ * @param[in] value     Unused
+ */
+static void
+idle_moving(bool value _is_unused)
+{
+    if (idle_shell != NULL && idle_shell_popped_up) {
+        XtPopdown(idle_shell);
+        popup_popup(idle_shell, XtGrabExclusive);
+    }
+}
 
 /*
  * Pop up the "Idle" menu.
@@ -104,8 +140,16 @@ static void toggle_fuzz(Widget w, XtPointer client_data,
 void
 popup_idle(void)
 {
+    static bool idle_registered = false;
     char *its;
     char *s;
+
+    /* Register for state changes. */
+    if (!idle_registered) {
+        register_schange(ST_RESCALE, idle_rescale);
+        register_schange(ST_MOVING, idle_moving);
+        idle_registered = true;
+    }
 
     /* Initialize it. */
     if (idle_shell == NULL) {
@@ -148,7 +192,6 @@ popup_idle(void)
     }
 
     /* Set the resource values. */
-    dialog_set(&idle_sr, idle_dialog);
     XtVaSetValues(command_value,
 	    XtNstring, idle_command,
 	    NULL);
@@ -165,7 +208,7 @@ popup_idle(void)
     mark_toggle(fuzz_toggle, fuzz ? dot : no_dot);
 
     /* Pop it up. */
-    popup_popup(idle_shell, XtGrabNone);
+    popup_popup(idle_shell, XtGrabExclusive);
 }
 
 /* Initialize the idle pop-up. */
@@ -177,22 +220,23 @@ idle_popup_init(void)
     Widget command_label, timeout_label;
     Widget okay_button;
 
-    /* Prime the dialog functions. */
-    dialog_set(&idle_sr, idle_dialog);
-
     /* Create the menu shell. */
     idle_shell = XtVaCreatePopupShell(
 	    "idlePopup", transientShellWidgetClass, toplevel,
+	    XtNtransientFor, toplevel,
 	    NULL);
-    XtAddCallback(idle_shell, XtNpopupCallback, place_popup,
-	    (XtPointer)CenterP);
     XtAddCallback(idle_shell, XtNpopupCallback, idle_popup_callback, NULL);
-    XtOverrideTranslations(idle_shell, common_translations(true));
+    XtAddCallback(idle_shell, XtNpopdownCallback, idle_popdown_callback, NULL);
+    XtAddCallback(idle_shell, XtNdestroyCallback, idle_destroy_callback, NULL);
+    XtOverrideTranslations(idle_shell, common_translations());
 
     /* Create the form within the shell. */
     idle_dialog = XtVaCreateManagedWidget(
 	    ObjDialog, formWidgetClass, idle_shell,
 	    NULL);
+
+    /* Prime the dialog functions. */
+    dialog_alloc(idle_shell, idle_dialog, &idle_dctx);
 
     /* Create the file name widgets. */
     command_label = XtVaCreateManagedWidget(
@@ -217,7 +261,7 @@ idle_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_command);
     }
-    dialog_register_sensitivity(command_value,
+    dialog_register_sensitivity(idle_dctx, command_value,
 	    NULL, False,
 	    NULL, False,
 	    NULL, False);
@@ -248,7 +292,7 @@ idle_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_numeric);
     }
-    dialog_register_sensitivity(timeout_value,
+    dialog_register_sensitivity(idle_dctx, timeout_value,
 	    NULL, False,
 	    NULL, False,
 	    NULL, False);
@@ -358,13 +402,49 @@ idle_popup_init(void)
 
 /* Callbacks for all the idle widgets. */
 
-/* Idle pop-up popping up. */
+/**
+ * @brief Idle pop-up popping up.
+ *
+ * @param[in] w			Unused
+ * @param[in] client_data	Unused
+ * @param[in] call_data		Unused
+ */
 static void
 idle_popup_callback(Widget w _is_unused, XtPointer client_data _is_unused,
 	XtPointer call_data _is_unused)
 {
     /* Set the focus to the command widget. */
     PA_dialog_focus_xaction(command_value, NULL, NULL, NULL);
+    idle_shell_popped_up = true;
+}
+
+/**
+ * @brief Idle pop-up popping down.
+ *
+ * @param[in] w			Unused
+ * @param[in] client_data	Unused
+ * @param[in] call_data		Unused
+ */
+static void
+idle_popdown_callback(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
+    idle_shell_popped_up = false;
+}
+
+/**
+ * @brief Idle pop-up being destroyed.
+ *
+ * @param[in] w			Unused
+ * @param[in] client_data	Unused
+ * @param[in] call_data		Unused
+ */
+static void
+idle_destroy_callback(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
+    idle_shell = NULL;
+    idle_shell_popped_up = false;
 }
 
 /* Cancel button pushed. */

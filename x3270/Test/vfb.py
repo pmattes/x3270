@@ -30,7 +30,7 @@
 import os
 import shutil
 import socket
-from subprocess import Popen, DEVNULL, run
+from subprocess import Popen, DEVNULL, run, check_output
 import tempfile
 
 import Common.Test.cti as cti
@@ -38,8 +38,12 @@ import Common.Test.cti as cti
 def server_test():
     '''Tests for the presence of the server'''
     return shutil.which('Xvfb') != None
+def wm_test():
+    '''Tests for the presence of a window manager'''
+    return shutil.which('openbox') != None
 
 no_server = 'Need Xvfb'
+no_wm = 'Need openbox'
 
 class Xvfb:
     def get_fp(self, display: str) -> str:
@@ -58,7 +62,7 @@ class Xvfb:
         server.wait()
         return fp
 
-    def __init__(self, cti: cti.cti, need_fonts = False):
+    def __init__(self, cti: cti.cti, need_fonts = False, need_wm = False):
         self.cti = cti
         self.Display = None
         self.home_object = tempfile.TemporaryDirectory()
@@ -67,6 +71,7 @@ class Xvfb:
         self.server = None
         self.added_font = False
         self.obj_dir = os.path.abspath(os.path.split(shutil.which('x3270'))[0])
+        self.wm = None
 
         # Set up an environment to make Xvfb safe.
         # Set HOME and USER to avoid any interaction with the current user's environment.
@@ -120,6 +125,13 @@ class Xvfb:
 
         self.Env['DISPLAY'] = self.Display
 
+        # Start the window manager if needed.
+        if need_wm:
+            self.wm = Popen(['openbox'], stdout=DEVNULL, stderr=DEVNULL, env=self.Env)
+            cti.try_until(lambda: check_output(['xprop', '-root', '_NET_SUPPORTING_WM_CHECK'], text=True, env=self.Env).startswith(
+                '_NET_SUPPORTING_WM_CHECK(WINDOW): window id'),
+                2, 'Window manager failed to start')
+
     def __enter__(self):
         return self
 
@@ -131,6 +143,10 @@ class Xvfb:
             self.server.terminate()
             self.server.wait()
             self.server = None
+        if self.wm:
+            self.wm.terminate()
+            self.wm.wait()
+            self.wm = None
         self.home_object.cleanup()
         if self.added_font:
             self.cti.assertEqual(0, os.system(f'xset fp- {self.obj_dir}'))

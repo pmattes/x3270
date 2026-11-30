@@ -196,136 +196,97 @@ RemoveExcept(ioid_t cookie)
 /*
  * Timer callbacks.
  */
-static int to_pipe[2] = { -1, -1 };
-static unsigned long to_next_seq = 1;
 
-/* Timeout record. */
 typedef struct torec {
-    llist_t		llist;		/* linkage */
-    struct timespec	expires;	/* monotonic expiration time */
-    tofn_t	  	fn;		/* callback function */
-    XtIntervalId	id;		/* Xt identifier */
-    unsigned long	seq;		/* sequence number */
+    tofn_t        fn;
+    XtIntervalId  id;
+    bool	  is_work;
+    struct torec *next;
 } torec_t;
 
-llist_t torecs = LLIST_INIT(torecs);
+static torec_t *torecs = NULL;
 
-/**
- * Timeout callback function.
- * @param[in] closure	Context
- * @param[in] id	Identifier
- */
 static void
 to_fn(XtPointer closure, XtIntervalId *id)
 {
     torec_t *torec;
-    bool found = false;
-    FOREACH_LLIST(&torecs, torec, torec_t *) {
-	if (torec->id == *id) {
-	    found = true;
-	    break;
-	}
-    } FOREACH_LLIST_END(&torecs, torec, torec_t *);
+    torec_t *prev = NULL;
+    tofn_t fn = NULL;
 
-    /* Write the sequence number to the pipe. */
-    if (found) {
-	ssize_t nw = write(to_pipe[1], &torec->seq, sizeof(torec->seq));
-	assert(nw == sizeof(unsigned long));
+    for (torec = torecs; torec != NULL; torec = torec->next) {
+        if (torec->id == *id) {
+                break;
+        }
+        prev = torec;
+    }
+
+    if (torec != NULL) {
+
+        /* Remember the record. */
+        fn = torec->fn;
+
+        /* Free the record. */
+        if (prev != NULL) {
+            prev->next = torec->next;
+        } else {
+            torecs = torec->next;
+        }
+        XtFree((XtPointer)torec);
+
+        /* Call the function. */
+        (*fn)((ioid_t)*id);
     }
 }
 
-/**
- * Timeout input function (input from the pipe).
- * @param[in] closure	Context (unused)
- * @param[in] source	Input source (unused)
- * @param[in] id	Idenfier (unused)
- */
-static void
-to_input(XtPointer closure, int *source, XtInputId *id)
-{
-    /* Read in the sequence number. */
-    unsigned long seq;
-    ssize_t nr = read(to_pipe[0], &seq, sizeof(seq));
-    assert(nr == sizeof(seq));
-
-    torec_t *torec;
-    bool found = false;
-    FOREACH_LLIST(&torecs, torec, torec_t *) {
-	if (torec->seq == seq) {
-	    found = true;
-	    break;
-	}
-    } FOREACH_LLIST_END(&torecs, torec, torec_t *);
-
-    if (found) {
-	llist_unlink(&torec->llist);
-	(torec->fn)((ioid_t)torec->seq);
-	Free(torec);
-    }
-}
-
-/**
- * Add a timeout.
- * @param[in] msec	Interval, in milliseconds
- * @param[in] fn	Callback function
- * @returns I/O identifier
- */
 ioid_t
 AddTimeOut(unsigned long msec, tofn_t fn)
 {
-    if (to_pipe[0] < 0) {
-	if (pipe(to_pipe) < 0) {
-	    XtError("AddTimeOut: pipe() failed");
-	}
-	if (fcntl(to_pipe[0], F_SETFD, 1) < 0) {
-	    XtError("AddTimeOut: Can't set close-on-exec on timeout pipe input");
-	}
-	if (fcntl(to_pipe[1], F_SETFD, 1) < 0) {
-	    XtError("AddTimeOut: Can't set close-on-exec on timeout pipe output");
-	}
-	XtAppAddInput(appcontext, to_pipe[0], (XtPointer)XtInputReadMask, to_input, NULL);
-    }
+    torec_t *torec;
 
-    if (msec > 0) {
-	/* Allocate a record for it and add an Xt timeout. */
-	torec_t *torec = (torec_t *)XtMalloc(sizeof(torec_t));
-	llist_init(&torec->llist);
-	torec->fn = fn;
-	torec->id = XtAppAddTimeOut(appcontext, msec, to_fn, NULL);
-	torec->seq = to_next_seq++;
-	llist_insert_before(&torec->llist, &torecs);
-	return (ioid_t)torec->seq;
-    } else {
-	/* Add a deferred event instead. */
-	return AddDefer(fn);
-    }
+    torec = (torec_t *)XtMalloc(sizeof(torec_t));
+    torec->fn = fn;
+    torec->is_work = (msec == 0);
+
+    /*
+     * Note: If we allow 0-interval timeouts, Xt will run them before any pending I/O. This often
+     * defeats the purpose of doing a 0-interval timeout, which is to delay processing a large input
+     * buffer and allow other I/Os (and other timeouts) to happen. So we turn them into 1-interval
+     * timeouts, which makes things slower overall, but fairer.
+     *
+     * We could consider turning these into WorkProcs instead, but that leads to stalls. Xt does not
+     * consider WorkProcs as events, so running them does not cause it to return from
+     * XtAppProcessEvent() and run my infra code.
+     */
+    torec->id = XtAppAddTimeOut(appcontext, msec? msec: 1, to_fn, NULL);
+
+    torec->next = torecs;
+    torecs = torec;
+    return torec->id;
 }
 
-/**
- * Remove a timeout.
- * @param[in] cookie	I/O identifier
- */
 void
 RemoveTimeOut(ioid_t cookie)
 {
-    if (RemoveDefer(cookie)) {
-	return;
+    torec_t *torec;
+    torec_t *prev = NULL;
+
+    for (torec = torecs; torec != NULL; torec = torec->next) {
+        if (torec->id == cookie) {
+                break;
+        }
+        prev = torec;
     }
 
-    torec_t *torec;
-    bool found = false;
-    FOREACH_LLIST(&torecs, torec, torec_t *) {
-	if (torec->seq == (unsigned long)cookie) {
-	    found = true;
-	    break;
-	}
-    } FOREACH_LLIST_END(&torecs, torec, torec_t *);
-
-    /* Remove the Xt timeout and free the record. */
-    if (found) {
-	XtRemoveTimeOut(torec->id);
-	llist_unlink(&torec->llist);
-	Free(torec);
+    if (torec != NULL) {
+	XtRemoveTimeOut(cookie);
+        if (prev != NULL) {
+            prev->next = torec->next;
+        } else {
+            torecs = torec->next;
+        }
+        XtFree((XtPointer)torec);
+    } else {
+        Error("RemoveTimeOut: Can't find");
     }
 }
 

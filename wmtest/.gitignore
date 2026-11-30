@@ -1,0 +1,5 @@
+wmtest
+wmsimple
+*.o
+*.d
+Makefile

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1994-2025 Paul Mattes.
+ * Copyright (c) 1994-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -219,9 +219,11 @@ PrintText_action(ia_t ia, unsigned argc, const char **argv)
 #endif /*]*/
     bool use_file = false;
 
+#if defined(_WIN32) /*[*/
     if (!appres.interactive.print_dialog) {
 	opts |= FPS_NO_DIALOG;
     }
+#endif /*]*/
 
     action_debug(AnPrintText, ia, argc, argv);
 

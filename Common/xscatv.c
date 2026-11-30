@@ -32,6 +32,7 @@
 
 #include "globals.h"
 
+#include "codepage.h"
 #include "ctype32.h"
 #include "unicodec.h"
 #if defined(TEST) /*[*/
@@ -105,15 +106,22 @@ xscatv(const char *s, size_t len, ssize_t ulimit, enum xscatv_quote qtype, unsig
 	int consumed = 0;
 	enum me_fail error = ME_NONE;
 
-	uc = multibyte_to_unicode(s, len, &consumed, &error);
-	if (error != ME_NONE) {
-	    if (error == ME_SHORT) {
-		vb_appends(&r, "<incomplete multi-byte>");
+	if (codepage_initted) {
+	    uc = multibyte_to_unicode(s, len, &consumed, &error);
+	    if (error != ME_NONE) {
+		if (error == ME_SHORT) {
+		    vb_appends(&r, "<incomplete multi-byte>");
+		}
+		if (error == ME_INVALID) {
+		    vb_appends(&r, "<invalid multi-byte>");
+		}
+		break;
 	    }
-	    if (error == ME_INVALID) {
-		vb_appends(&r, "<invalid multi-byte>");
-	    }
-	    break;
+	} else {
+	    /* Too early. Copy it on through. */
+	    uc = s[0] & 0xff;
+	    consumed = 1;
+	    error = ME_NONE;
 	}
 
 	/* Expand this character. */
