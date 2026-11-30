@@ -38,6 +38,8 @@
 #include "utils.h"
 #include "xscatv.h"
 
+bool codepage_initted = true;
+
 static void basic_test(void);
 static void quoting_test(void);
 static void newline_test(void);
