@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1994-2025 Paul Mattes.
+ * Copyright (c) 1994-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -56,6 +56,7 @@
 /* Statics */
 static Widget print_window_shell = NULL;
 static char *print_window_command = NULL;
+static fctx_t print_window_fctx = NULL;
 
 /*
  * Printing the window bitmap is a rather convoluted process:
@@ -146,6 +147,46 @@ print_window_callback(Widget w _is_unused, XtPointer client_data,
     }
 }
 
+/**
+ * @brief Pop up the Print Window Bitmap dialog.
+ *
+ * @param[in] command	Shell command to execute
+ */
+static void
+popup_print_window(const char *command)
+{
+    /* Pop up the dialog. */
+    if (print_window_shell == NULL) {
+	print_window_shell = create_form_popup("printWindow", print_window_callback, NULL, FORM_AS_IS, &print_window_fctx);
+    }
+    XtVaSetValues(XtNameToWidget(print_window_shell, ObjDialog), XtNvalue, command, NULL);
+    popup_popup(print_window_shell, XtGrabExclusive);
+}
+
+/**
+ * @brief Callback for rescaling.
+ *
+ * @param[in] value     Unused
+ */
+static void
+print_window_rescale(bool value _is_unused)
+{
+    if (print_window_shell != NULL) {
+	dstate_t dstate = NULL;
+	bool popped_up = form_popped_up(print_window_fctx);
+	if (popped_up) {
+	    dstate = save_dstate(form_dctx(print_window_fctx));
+	}
+        XtDestroyWidget(print_window_shell);
+        print_window_shell = NULL;
+	if (popped_up) {
+	    popup_print_window("");
+	    restore_dstate(dstate, form_dctx(print_window_fctx));
+	    free_dstate(dstate);
+	}
+    }
+}
+
 /* Print the contents of the screen as a bitmap. */
 static bool
 PrintWindow_action(ia_t ia, unsigned argc, const char **argv)
@@ -186,14 +227,7 @@ PrintWindow_action(ia_t ia, unsigned argc, const char **argv)
     }
 
     /* Pop up the dialog. */
-    if (print_window_shell == NULL) {
-	print_window_shell = create_form_popup("printWindow",
-		print_window_callback, NULL, FORM_AS_IS);
-    }
-    XtVaSetValues(XtNameToWidget(print_window_shell, ObjDialog),
-	XtNvalue, command,
-	NULL);
-    popup_popup(print_window_shell, XtGrabExclusive);
+    popup_print_window(command);
     return true;
 }
 
@@ -203,6 +237,20 @@ print_window_option(Widget w, XtPointer client_data _is_unused,
     XtPointer call_data _is_unused)
 {
     PrintWindow_action(IA_KEYMAP, 0, NULL);
+}
+
+/**
+ * @brief The main window is moving. Move the dialogs.
+ *
+ * @param[in] moving    Ignored
+ */
+void
+print_window_moving(bool moving _is_unused)
+{
+    if (print_window_shell != NULL && form_popped_up(print_window_fctx)) {
+	XtPopdown(print_window_shell);
+	popup_popup(print_window_shell, XtGrabExclusive);
+    }
 }
 
 /**
@@ -217,4 +265,8 @@ print_window_register(void)
 
     /* Register the actions. */
     register_actions(print_window_actions, array_count(print_window_actions));
+
+    /* Register for state changes. */
+    register_schange(ST_RESCALE, print_window_rescale);
+    register_schange(ST_MOVING, print_window_moving);
 }

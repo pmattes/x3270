@@ -19,6 +19,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\..\Common\codepage_stubs.c" />
     <ClCompile Include="..\..\Common\ft_gui_stubs.c" />
     <ClCompile Include="..\..\Common\glue_gui_stubs1.c" />
     <ClCompile Include="..\..\Common\glue_gui_stubs2.c" />

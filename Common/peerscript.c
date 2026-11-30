@@ -484,6 +484,7 @@ run_next_deferred(ioid_t id)
 	}
     } FOREACH_LLIST_END(&peer_scripts, p, peer_t *);
     assert(found_peer);
+    p->toid = NULL_IOID;
 
     vctrace(TC_SCRIPT, "Continuing %s pending input\n", p->desc);
 
@@ -825,7 +826,7 @@ peer_init(struct sockaddr *sa, socklen_t sa_len, peer_listen_mode mode)
 	goto fail;
     }
 
-    if (listen(listener->socket, 1) < 0) {
+    if (listen(listener->socket, 10) < 0) {
 	popup_nh_sockerr("s3sock listen");
 	goto fail;
     }

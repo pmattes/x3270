@@ -219,7 +219,7 @@ oversize_init(int model_number)
     if (!appres.extended_data_stream) {
         Replace(appres.oversize, NULL);
     }
-    if (appres.oversize != NULL) {
+    if (appres.oversize != NULL && appres.oversize[0]) {
 	if (product_auto_oversize() && !strcasecmp(appres.oversize, KwAuto)) {
             ovc = -1;
             ovr = -1;

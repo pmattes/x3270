@@ -79,6 +79,7 @@ typedef struct {
     char	*preedit_type;
     char	*ad_version;
     char	*dpi;
+    char	*geometry;
 
     /*
      * Common resources that have type 'bool', which we need to parse as type

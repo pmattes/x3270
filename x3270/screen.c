@@ -55,6 +55,7 @@
 #include <errno.h>
 #include <locale.h>
 #include "3270ds.h"
+#include "font_family.h"
 #include "appres.h"
 #include "screen.h"
 #include "ctlr.h"
@@ -77,6 +78,7 @@
 #include "popups.h"
 #include "query.h"
 #include "save.h"
+#include "scale.h"
 #include "screen.h"
 #include "scroll.h"
 #include "see.h"
@@ -127,6 +129,17 @@
 #define COVER_PENDING		((xappres.fullscreen || xappres.maximize) && !fullmax_done)
 #define COVER_TRIGGERED		((xappres.fullscreen || xappres.maximize) && fullmax_done)
 
+#define DEFAULT_SCALE		100
+#define MIN_SCALE_MULT		1.0
+#define MAX_SCALE_MULT		2.5
+#define SCALE_MIDDLE_MULT	25.0
+#define MIN_SCALE_PERCENT	100
+#define MAX_SCALE_PERCENT	250
+#define DEFAULT_DPI		96
+#define MIN_DPI			96
+#define MAX_DPI			(int)(DEFAULT_DPI * MAX_SCALE_MULT)
+#define DEFAULT_FONT_HEIGHT	14
+
 /* Globals */
 Dimension       main_width;		/* desired toplevel width */
 bool            scrollbar_changed = false;
@@ -134,12 +147,16 @@ bool            model_changed = false;
 bool		efont_changed = false;
 bool		oversize_changed = false;
 bool		scheme_changed = false;
+bool		scale_changed = false;
 Pixel           keypadbg_pixel;
 bool            flipped = false;
 Pixmap          x3270_icon;
 bool		shifted = false;
 struct font_list *font_list = (struct font_list *) NULL;
 int             font_count = 0;
+int             resource_font_count = 0;
+struct font_family *font_families = (struct font_family *) NULL;
+int             font_family_count = 0;
 char	       *efontname;
 char           *efont_charset;
 char           *efont_charset_dbcs;
@@ -153,9 +170,6 @@ bool		visible_control = false;
 unsigned	fixed_width, fixed_height;
 bool		user_resize_allowed = true;
 int		hhalo, vhalo;
-int		dpi = 96;
-int		dpi_scale = 100;
-bool		dpi_override = false;
 bool     	maximized = false;
 bool     	iconic = false;
 bool		fullscreen = false;
@@ -165,6 +179,23 @@ bool		fullscreen = false;
 static char gray_bits[] = { 0x01, 0x02 };
 
 /* Statics */
+static struct {
+    unsigned dpi;	/* display DPI */
+    unsigned percent;	/* scale percent */
+    bool clamped;	/* true if dpi/scale clamped to min/max */
+    const char *via;	/* how scale was learned */
+    char *efontname;	/* emulator fontname */
+    Dimension font_height; /* target font height */
+    bool switching;	/* true if switch in progress (force efontname to be used) */
+} scale = {
+    DEFAULT_DPI,
+    DEFAULT_SCALE,
+    false,
+    "default",
+    NULL,
+    DEFAULT_FONT_HEIGHT,
+    false
+};
 static unsigned char  *selected;	/* selection bitmap */
 static bool	allow_resize;
 static Dimension main_height;		/* desired toplevel width */
@@ -173,7 +204,7 @@ static Pixel	colorbg_pixel;
 static bool	crosshair_enabled = true;
 static bool     cursor_displayed = false;
 static bool	lower_crosshair_displayed = false;
-static bool     cursor_enabled = true;
+static bool     cursor_enabled = false;
 static bool     cursor_blink_pending = false;
 static XtIntervalId cursor_blink_id;
 static int	field_fg[4];
@@ -185,8 +216,7 @@ static Widget   scrollbar;
 static Widget	container_cover;
 static Dimension menubar_height;
 static Dimension container_width;
-static Dimension cwidth_nkp;		/* container width, without integral
-					   keypad */
+static Dimension cwidth_nkp;		/* container width, without integral keypad */
 static Dimension container_height;
 static Dimension scrollbar_width;
 static char    *aicon_text = NULL;
@@ -203,13 +233,7 @@ static Pixel    cursor_pixel;
 static bool     text_blinking_on = true;
 static bool     text_blinkers_exist = false;
 static bool     text_blink_scheduled = false;
-static Dimension last_width = 0, last_height = 0;
-static Dimension snap_width = 0, snap_height = 0;
 static XtIntervalId text_blink_id;
-static XtIntervalId resized_id;
-static bool resized_pending = false;
-static XtIntervalId snap_id;
-static bool snap_pending = false;
 static XtTranslations screen_t00 = NULL;
 static XtTranslations screen_t0 = NULL;
 static XtTranslations container_t00 = NULL;
@@ -225,6 +249,12 @@ static bool	initial_popup_ticking = false;
 static bool	need_keypad_first_up = false;
 static bool	highlight_bold = false;
 static bool	fullmax_done = false;
+
+static int	current_shift_mask;
+struct {
+    bool valid;
+    unsigned mask;
+} suppressed_shift = { false, 0 };
 
 static Pixmap   inv_icon;
 static Pixmap   wait_icon;
@@ -259,6 +289,8 @@ static XIMStyle style;
 char ic_focus;
 static void send_spot_loc(void);
 
+static const char *resize_font_for_scale(void);
+
 static unsigned char blank_map[32];
 #define BKM_SET(n)	blank_map[(n)/8] |= 1 << ((n)%8)
 #define BKM_ISSET(n)	((blank_map[(n)/8] & (1 << ((n)%8))) != 0)
@@ -266,7 +298,7 @@ static unsigned char blank_map[32];
 enum fallback_color { FB_WHITE, FB_BLACK };
 static enum fallback_color ibm_fb = FB_WHITE;
 
-static char *default_display_charset = "3270cg-1a,3270cg-1,iso8859-1";
+static char *default_display_charset = "3270cg-1a,3270cg-1,iso10646-1,iso8859-1";
 static char *required_display_charsets;
 
 static int crosshair_fg = HOST_COLOR_PURPLE;
@@ -373,6 +405,7 @@ typedef struct dfc {
     bool good;
 } dfc_t;
 static dfc_t *dfc = NULL, *dfc_last = NULL;
+static bool have_3270_fonts;
 
 static void aicon_init(void);
 static void aicon_reinit(unsigned cmask);
@@ -382,16 +415,14 @@ static void make_gcs(struct sstate *s);
 static void put_cursor(int baddr, bool on);
 static void resync_display(struct sp *buffer, int first, int last);
 static void draw_fields(struct sp *buffer, int first, int last);
-static void render_text(struct sp *buffer, int baddr, int len,
-    bool block_cursor, struct sp *attrs);
+static void render_text(struct sp *buffer, int baddr, int len, bool block_cursor, struct sp *attrs);
 static void cursor_on(const char *why);
 static void schedule_cursor_blink(void);
 static void schedule_text_blink(void);
 static void inflate_screen(void);
 static int fa_fg(unsigned char fa);
 static void redraw_lower_crosshair(void);
-static bool cursor_off(const char *why, bool including_lower_crosshair,
-	bool *xwo);
+static bool cursor_off(const char *why, bool including_lower_crosshair, bool *xwo);
 static void draw_aicon_label(void);
 static void set_mcursor(void);
 static void scrollbar_init(bool is_reset);
@@ -402,8 +433,7 @@ static GC get_gc(struct sstate *s, int color);
 static GC get_selgc(struct sstate *s, int color);
 static void default_color_scheme(void);
 static bool xfer_color_scheme(char *cs, bool do_popup);
-static void set_font_globals(XFontStruct *f, const char *ef, const char *fef,
-    Font ff, bool is_dbcs);
+static void set_font_globals(XFontStruct *f, const char *ef, const char *fef, Font ff, bool is_dbcs);
 static void screen_connect(bool ignored);
 static void cancel_blink(void);
 static void render_blanks(int baddr, int height, struct sp *buffer);
@@ -412,8 +442,8 @@ static void screen_reinit(unsigned cmask);
 static void aicon_font_init(void);
 static void aicon_size(Dimension *iw, Dimension *ih);
 static void invert_icon(bool inverted);
-static char *lff_single(const char *name, const char *reqd_display_charset,
-    bool is_dbcs);
+static char *lff_single(const char *name, const char *reqd_display_charset, bool is_dbcs);
+static const char *find_partial_efont(const char *selector, const char *reqd_display_charset);
 static char *load_fixed_font(const char *names, const char *reqd_charsets);
 static void lock_icon(enum mcursor_state state);
 static char *expand_cslist(const char *s);
@@ -421,8 +451,7 @@ static void hollow_cursor(int baddr);
 static void xlate_dbcs(unsigned char, unsigned char, XChar2b *);
 static void xlate_dbcs_unicode(ucs4_t, XChar2b *);
 static void dfc_init(void);
-static const char *dfc_search_family(const char *charset, dfc_t **dfc,
-	void **cookie);
+static const char *dfc_search_family(const char *charset, dfc_t **dfc, void **cookie);
 static bool check_scalable(const char *font_name);
 static bool check_variants(const char *font_name);
 static char *find_variant(const char *font_name, bool bigger);
@@ -434,12 +463,15 @@ static action_t WindowState_action;
 static XChar2b apl_to_udisplay(int d8_ix, unsigned char c);
 static XChar2b apl_to_ldisplay(unsigned char c);
 
+static void scale_init(void);
+
 /* Resize font description. */
 struct rsfont_desc {
     char *name;
     int width;
     int height;
     int descent;
+    int pixelsize;
     int total_width;	/* transient */
     int total_height;	/* transient */
     int area;		/* transient */
@@ -496,13 +528,15 @@ static struct {
 static Position main_x = 0, main_y = 0;
 static void do_resize(void);
 
+typedef char split_t[15][256];
+
 /*
  * Rescale a dimension according to the DPI settings.
  */
 Dimension
 rescale(Dimension d)
 {
-    return (d * dpi_scale) / 100;
+    return (d * scale.percent) / 100;
 }
 
 /*
@@ -585,6 +619,7 @@ void
 screen_preinit(void)
 {
     dfc_init();
+    scale_init();
 }
 
 /*
@@ -600,45 +635,285 @@ clear_fixed(void)
     }
 }
 
+/**
+ * @brief Implement the selected scale.
+ */
+static void
+do_scale(bool force)
+{
+    vctrace(TC_UI, "do_scale(%s): scale %d%% dpi %d via %s%s\n",
+	    force? "force": "no force",
+	    scale.percent, scale.dpi, scale.via,
+	    scale.clamped? ", clamped": "");
+
+    hhalo = HHALO;
+    vhalo = VHALO;
+
+    if (force || scale.percent >= 100) {
+	scale_t scaled;
+	XrmDatabase dd;
+
+	scale_fonts((unsigned)scale.percent, &scaled);
+	dd = XrmGetStringDatabase(scaled.resources);
+	XrmMergeDatabases(dd, &rdb);
+
+	/* If rescaling (force is true), find our own scaled font, too. */
+	const char *scaled_efont = NULL;
+	if (force) {
+	    scaled_efont = resize_font_for_scale();
+	}
+
+	/* Remember the scaled font. */
+	Replace(scale.efontname, scaled_efont? NewString(scaled_efont): NewString(scaled.efont));
+
+	vctrace(TC_UI, "do_scale: scale_fonts(%u) -> efontname %s\ndo_scale: resources:\n", scale.percent, scale.efontname);
+	const char *nl;
+	const char *resp = scaled.resources;
+	while ((nl = strchr(resp, '\n')) != NULL) {
+	    vctrace(TC_UI, " %.*s", (int)(nl - resp + 1), resp);
+	    resp = nl + 1;
+	}
+	if (*resp) {
+	    vctrace(TC_UI, " %s\n", resp);
+	}
+
+	scale_free(&scaled);
+    }
+}
+
+/**
+ * @brief Translate a scale resource value to a percentage.
+ *
+ * @param[in] s		Text to evaluate
+ * @param[out] percent	Translated percentage
+ * @param[out] dpi	Translated dpi
+ * @param[out] clamped	True if value was clamped
+ * @returns sc_result
+ */
+enum sc_result
+scale_to_percent(const char *s, unsigned *percent, unsigned *dpi, bool *clamped)
+{
+    *percent = 100;
+    *dpi = DEFAULT_DPI;
+    *clamped = false;
+    enum sc_result ret = SC_PERCENT;
+
+    bool force_multiplier = false;
+    bool force_percentage = false;
+    size_t sl = strlen(s);
+    if (sl > 1) {
+	if (s[sl - 1] == 'x') {
+	    force_multiplier = true;
+	    sl--;
+	} else if (s[sl - 1] == '%') {
+	    force_percentage = true;
+	    sl--;
+	}
+    }
+    char *end;
+    float f = strtof(s, &end);
+    if (end != &s[sl]) {
+	return SC_INVALID;
+    }
+
+    /*
+     * This is a bit involved.
+     *
+     * When neither a '%' or 'x' suffix is supplied, 'small' numbers are guessed to
+     * be scale, and 'big' numbers are guessed to be percentages. The tricky bit is
+     * the cut-off between the two, because we want to interpret a reasonable scale
+     * like 3 or 4 as 'the biggest we can go', and we want to interpret a small
+     * percentage like 75 as 'the smallest we can go'. So I arbitrarily picked 25
+     * as the cut-off: less than 25 is a scale, and 25 and up is a percentage.
+     *
+     * If you don't like it, use the suffix.
+     */
+    if (force_multiplier || (!force_percentage && f < SCALE_MIDDLE_MULT)) {
+	if (f < MIN_SCALE_MULT) {
+	    f = MIN_SCALE_MULT;
+	    *clamped = true;
+	} else if (f > MAX_SCALE_MULT) {
+	    f = MAX_SCALE_MULT;
+	    *clamped = true;
+	}
+	*percent = (unsigned)(100 * f);
+	*dpi = (unsigned)(DEFAULT_DPI * f);
+	ret = SC_MULTIPLIER;
+    } else {
+	if (f < (float)MIN_SCALE_PERCENT) {
+	    f = MIN_SCALE_PERCENT;
+	    *clamped = true;
+	} else if (f > (float)MAX_SCALE_PERCENT) {
+	    f = MAX_SCALE_PERCENT;
+	    *clamped = true;
+	}
+	*dpi = (DEFAULT_DPI * f) / 100;
+	*percent = (int)f;
+	ret = SC_PERCENT;
+    }
+    return ret;
+}
+
 /*
  * Get the DPI of the display.
  */
 static void
-dpi_init(void)
+scale_init(void)
 {
-    int rdpi = 0;
-    char *res_dpi;
     char *type;
     XrmValue value;
+    bool dpi_override = false;
 
-    res_dpi = xappres.dpi;
-    if (res_dpi != NULL) {
-	rdpi = atoi(res_dpi);
-    } else if (XrmGetResource(rdb, "Xft.dpi", "Xft.dpi", &type, &value) == True
-	    && !strcmp(type, "String")) {
-	rdpi = atoi(value.addr);
+    if (appres.interactive.scale != NULL && appres.interactive.scale[0]) {
+	unsigned percent = 100, dpi = DEFAULT_DPI;
+	bool clamped = false;
+	enum sc_result rv = scale_to_percent(appres.interactive.scale, &percent, &dpi, &clamped);
+	if (rv < 0) {
+	    popup_an_error("Invalid %s syntax: '%s'\n", ResScale, scatv(appres.interactive.scale));
+	} else {
+	    scale.percent = percent;
+	    scale.dpi = dpi;
+	    scale.clamped = clamped;
+	    scale.via = (rv == SC_PERCENT)? "res:scale:percent": "res:scale:multiplier";
+	    dpi_override = true;
+	}
+    } else {
+	unsigned long rdpi = 0;
+
+	char *res_dpi = xappres.dpi;
+
+	if (res_dpi != NULL && res_dpi[0]) {
+	    size_t sl = strlen(res_dpi);
+	    char *end;
+	    unsigned long xdpi = strtoul(res_dpi, &end, 10);
+	    if (end != &res_dpi[sl]) {
+		popup_an_error("Invalid %s syntax: '%s'\n", ResDpi, scatv(xappres.dpi));
+	    } else {
+		rdpi = xdpi;
+		scale.via = "res:dpi";
+	    }
+	} else if (XrmGetResource(rdb, "Xft.dpi", "Xft.dpi", &type, &value) == True && !strcmp(type, "String")) {
+	    /* Don't whine about syntax errors. */
+	    rdpi = strtoul(value.addr, NULL, 10);
+	    scale.via = "Xft";
+	}
+
+	if (rdpi > 0) {
+	    if (rdpi < MIN_DPI) {
+		rdpi = MIN_DPI;
+		scale.clamped = true;
+	    } else if (rdpi > MAX_DPI) {
+		rdpi = MAX_DPI;
+		scale.clamped = true;
+	    }
+	    scale.dpi = rdpi;
+	    scale.percent = (scale.dpi * 100) / DEFAULT_DPI;
+	    dpi_override = true;
+	}
     }
-
-    if (rdpi > 0) {
-	dpi = rdpi;
-	dpi_scale = (dpi * 100) / 96;
-	dpi_override = true;
+    if (!dpi_override) {
+	scale.via = "default";
     }
+    scale.font_height = rescale(DEFAULT_FONT_HEIGHT);
 
-#if defined(DPI_DEBUG) /*[*/
-    printf("display dpi %d -> scale %d (%s)\n", dpi, dpi_scale,
-	    dpi_override? "override": "default");
-#endif /*]*/
-
-    hhalo = HHALO;
-    vhalo = VHALO;
+    do_scale(false);
 }
 
-/* Dump the window ID. */
+/*
+ * @brief Re-scale at runtime.
+ *
+ * @param[in] scale_percent	New scale percentage
+ * @param[in] cause		Trigger for change
+ */
+void
+scale_reinit(unsigned scale_percent, sr_cause_t cause)
+{
+    if (scale.percent != scale_percent) {
+	scale.percent = scale_percent;
+	scale.dpi = (DEFAULT_DPI * scale_percent) / 100;
+	scale.clamped = false;
+	scale.font_height = rescale(DEFAULT_FONT_HEIGHT);
+	switch (cause) {
+	case SR_DEFAULT:
+	    /* does not happen in practice */
+	    scale.via = "default";
+	    break;
+	case SR_RESOURCE:
+	    /* does not happen in practice */
+	    break;
+	case SR_MENU:
+	    scale.via = "menu";
+	    break;
+	case SR_TOGGLE:
+	    scale.via = "toggle";
+	    break;
+	}
+
+	/* Force a new font to be selected and loaded in the codepage-switch logic... */
+	scale.switching = true;
+
+	do_scale(true);
+	screen_newcodepage(txdFree(NewString(get_codepage_name())));
+
+	/* Update the screen. */
+	screen_reinit(FONT_CHANGE | SCALE_CHANGE);
+
+	/* Update the keypad. */
+
+	/* ...and turn it back off. */
+	scale.switching = false;
+
+	scale_changed = true;
+    }
+}
+
+/*
+ * @brief Gets the current scale percentage.
+ *
+ * @returns Scale percentage.
+ */
+unsigned
+screen_get_scale(void)
+{
+    return scale.percent;
+}
+
+/**
+ * @brief Dump the emulator font information.
+ */
+static const char *
+efont_dump(void)
+{
+    varbuf_t r;
+
+    vb_init(&r);
+    vb_appendf(&r, "sbcs font %s\n", full_efontname);
+    vb_appendf(&r, "sbcs type %s encoding %s width %d height %d",
+	    *standard_font? "standard-X11": "3270cg", efont_charset, nss.char_width, nss.char_height);
+    if (dbcs) {
+	vb_appendf(&r, "\ndbcs font %s\n", full_efontname_dbcs);
+	vb_appendf(&r, "dbcs type standard-X11 encoding %s width %d height %d",
+		efont_charset_dbcs, dbcs_font.char_width, dbcs_font.char_height);
+    }
+    return txdFree(vb_consume(&r));
+}
+
+/**
+ * @brief Dump the window ID.
+ */
 static const char *
 windowid_dump(void)
 {
     return txAsprintf("0x%lx", XtWindow(toplevel));
+}
+
+/**
+ * @brief Dump the screen scaling information.
+ */
+static const char *
+scale_dump(void)
+{
+    return txAsprintf("scale %d%% dpi %d via %s clamped %s", scale.percent, scale.dpi, scale.via, TrueFalse(scale.clamped));
 }
 
 /*
@@ -648,8 +923,6 @@ void
 screen_init(void)
 {
     int i;
-
-    dpi_init();
 
     visible_control = toggled(VISIBLE_CONTROL);
 
@@ -972,7 +1245,7 @@ screen_reinit(unsigned cmask)
 
     cwidth_curr = xappres.keypad_on? container_width: cwidth_nkp;
     menubar_height = menubar_qheight(cwidth_curr);
-    menubar_init(container, container_width, cwidth_curr);
+    menubar_init((cmask & SCALE_CHANGE) != 0, container, container_width, cwidth_curr);
 
     if (fixed_height) {
 	container_height = fixed_height;
@@ -983,6 +1256,9 @@ screen_reinit(unsigned cmask)
 	}
     }
     if (kp_placement == kp_integral) {
+	if (cmask & SCALE_CHANGE) {
+	    ikeypad_destroy();
+	}
 	if (xappres.keypad_on) {
 	    keypad_init(container,
 		    menubar_height + nss.screen_height+2,
@@ -1056,66 +1332,20 @@ popup_resume_timeout(XtPointer closure _is_unused,
     }
 }
 
-/* Second phase of recovery from the Gnome window manager bug. */
-static void
-snap_back(XtPointer closure _is_unused, XtIntervalId *id _is_unused)
-{
-    snap_pending = false;
-    vctrace(TC_UI, "Gnome window manager bug workaround:\n Step 2: Snapping back to desired width %d, height %d\n", snap_width, snap_height);
-    cn.width = snap_width;
-    cn.height = snap_height;
-    do_resize();
-}
-
-/* Check if there was a silent resize (Gnome window manager bug). */
-static void
-check_resized(XtPointer closure _is_unused, XtIntervalId *id _is_unused)
-{
-    Dimension width, height;
-
-    resized_pending = false;
-    XtVaGetValues(toplevel, XtNwidth, &width, XtNheight, &height, NULL);
-    if (width != last_width || height != last_height) {
-	vctrace(TC_UI, "Gnome window manager bug: Window changed size without Xt telling us\n");
-	if (width != last_width) {
-	    vctrace(TC_UI, " width %d -> %d\n", last_width, width);
-	}
-	if (height != last_height) {
-	    vctrace(TC_UI, " height %d -> %d\n", last_height, height);
-	}
-
-	/* Remember the right size for snap_back() to use. */
-	snap_width = last_width;
-	snap_height = last_height;
-
-	/* Go a bit bigger, to unscramble its brain. */
-	cn.width = width + 1;
-	cn.height = height + 1;
-	vctrace(TC_UI, " Step 1: Temporarily switching to width %d, height %d to un-confuse it\n", cn.width, cn.height);
-	do_resize();
-	snap_pending = true;
-	snap_id = XtAppAddTimeOut(appcontext, 100, snap_back, 0);
-    }
-}
-
 /*
- * Set the dimensions of 'toplevel', and set a timer to check for a
- * bug where the Window Manager changes the window size (to a mysterious wrong
- * value, somewhat larger in one dimension) but does not generate a
- * ConfigureNotify event.
+ * Set the dimensions of 'toplevel'.
  */
 static void
 redo_toplevel_size(Dimension width, Dimension height)
 {
-    XtVaSetValues(toplevel,
-	    XtNwidth, width,
-	    XtNheight, height,
-	    NULL);
-
-    last_width = width;
-    last_height = height;
-    resized_pending = true;
-    resized_id = XtAppAddTimeOut(appcontext, 100, check_resized, 0);
+    if (XtIsRealized(toplevel)) {
+	XResizeWindow(display, XtWindow(toplevel), width, height);
+    } else {
+	XtVaSetValues(container,
+		XtNwidth, width,
+		XtNheight, height,
+		NULL);
+    }
 }
 
 static void
@@ -1161,10 +1391,7 @@ set_toplevel_sizes(const char *why)
 			XtNmaxHeight, th,
 			NULL);
 	    }
-	    XtVaSetValues(container,
-		    XtNwidth, container_width,
-		    XtNheight, container_height,
-		    NULL);
+	    redo_toplevel_size(container_width, container_height);
 	}
 	main_width = tw;
 	main_height = th;
@@ -1951,6 +2178,9 @@ toggle_crosshair(toggle_index_t ix _is_unused, enum toggle_type tt _is_unused)
 	 */
 	turning_off = true;
 	toggle_toggle(CROSSHAIR);
+    } else if (!cursor_enabled) {
+	/* Turning it on when the cursor is not enabled. */
+	return;
     }
 
     /*
@@ -2111,13 +2341,13 @@ Redraw_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params)
 
 /* Split a font name into parts. */
 static int
-split_name(const char *name, char res[15][256], size_t size)
+split_name(const char *name, split_t res)
 {
     int ns;
     const char *dash;
     const char *s;
 
-    memset(res, 0, size);
+    memset(res, 0, sizeof(split_t));
     ns = 0;
     s = name;
     while (ns < 14 && ((dash = strchr(s, '-')) != NULL)) {
@@ -2145,6 +2375,139 @@ split_name(const char *name, char res[15][256], size_t size)
     return ns;
 }
 
+static void
+query_window_state(void)
+{
+    Atom actual_type;
+    int actual_format;
+    unsigned long nitems;
+    unsigned long leftover;
+    unsigned char *data = NULL;
+    bool maximized_horz = false;
+    bool maximized_vert = false;
+    bool was_iconic = iconic;
+    bool was_maximized = maximized;
+    bool was_fullscreen = fullscreen;
+    bool now_fullscreen = false;
+
+    /* Get WM_STATE to see if we're iconified. */
+    if (XGetWindowProperty(display, XtWindow(toplevel), a_state, 0L,
+		(long)BUFSIZ, false, AnyPropertyType, &actual_type,
+		&actual_format, &nitems, &leftover, &data) == Success) {
+	if (actual_type == a_state && actual_format == 32) {
+	    if (*(unsigned long *)data == IconicState) {
+		iconic = true;
+		if (!initial_popup_ticking) {
+		    keypad_popdown(&keypad_was_up);
+		}
+	    } else {
+		iconic = false;
+		invert_icon(false);
+		if (initial_popup_ticking) {
+		    need_keypad_first_up = true;
+		} else {
+		    keypad_first_up();
+		}
+		if (keypad_was_up) {
+		    keypad_popup();
+		    keypad_was_up = false;
+		}
+	    }
+	}
+	XFree(data);
+    }
+    if (iconic != was_iconic)
+    {
+	vctrace(TC_UI, "%s\n", iconic? "Iconified": "Not iconified");
+    }
+
+    /* Get _NET_WM_STATE to see if we're maximized or fullscreen. */
+    data = NULL;
+    if (XGetWindowProperty(display, XtWindow(toplevel), a_net_wm_state, 0L,
+		(long)BUFSIZ, false, AnyPropertyType, &actual_type,
+		&actual_format, &nitems, &leftover, &data) == Success) {
+	if (actual_type == a_atom && actual_format == 32) {
+	    unsigned long item;
+	    Atom *prop = (Atom *)data;
+	    for (item = 0; item < nitems; item++)
+	    {
+		if (prop[item] == a_net_wm_state_maximized_horz) {
+		    maximized_horz = true;
+		}
+		if (prop[item] == a_net_wm_state_maximized_vert) {
+		    maximized_vert = true;
+		}
+		if (prop[item] == a_net_wm_state_fullscreen) {
+		    now_fullscreen = true;
+		}
+	    }
+	}
+	XFree(data);
+
+	maximized = (maximized_horz && maximized_vert);
+	fullscreen = now_fullscreen;
+    }
+    if (maximized != was_maximized || fullscreen != was_fullscreen) {
+	if (maximized != was_maximized) {
+	    vctrace(TC_UI, "%s\n", maximized? "Maximized": "Not maximized");
+	}
+	if (fullscreen != was_fullscreen) {
+	    vctrace(TC_UI, "%s\n", fullscreen? "Full-screen": "Not full-screen");
+	    st_changed(ST_FULLSCREEN, fullscreen);
+	}
+	menubar_snap_enable(!(maximized | fullscreen));
+
+	/*
+	 * If the integral keypad is on when we are maximized, then it is okay
+	 * to toggle it on and off. Otherwise, no.
+	 */
+	menubar_keypad_sensitive(!(maximized | fullscreen) ||
+		kp_placement != kp_integral ||
+		xappres.keypad_on);
+    }
+}
+
+/**
+ * @brief Do a screen flash.
+*/
+static void
+flash_screen(void)
+{
+    static XGCValues xgcv;
+    static GC bgc;
+    static int initted;
+
+    /* If we're iconic, invert the icon and return. */
+    if (!xappres.active_icon) {
+	query_window_state();
+	if (iconic) {
+	    invert_icon(true);
+	    return;
+	}
+    }
+
+    if (!ss->exposed_yet) {
+	return;
+    }
+
+    if (!initted) {
+	xgcv.function = GXinvert;
+	bgc = XtGetGC(toplevel, GCFunction, &xgcv);
+	initted = 1;
+    }
+    screen_disp(false);
+    XFillRectangle(display, ss->window, bgc,
+	0, 0, ss->screen_width, ss->screen_height);
+    XSync(display, 0);
+    struct timeval tv;
+    tv.tv_sec = 0;
+    tv.tv_usec = 125000;
+    select(0, NULL, NULL, NULL, &tv);
+    XFillRectangle(display, ss->window, bgc,
+	0, 0, ss->screen_width, ss->screen_height);
+    XSync(display, 0);
+}
+
 /*
  * Make the emulator font bigger or smaller.
  */
@@ -2169,7 +2532,11 @@ StepEfont_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params)
     }
 
     if (!allow_resize) {
-	vctrace(TC_UI, AnStepEfont ": resize not allowed\n");
+	vctrace(TC_UI, AnStepEfont "(): resize not allowed\n");
+	return;
+    }
+    if (!screen_safe_to_reconfigure()) {
+	vctrace(TC_UI, AnStepEfont "(): not safe to reconfigure, suppressing\n");
 	return;
     }
 
@@ -2218,7 +2585,7 @@ StepEfont_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params)
 	screen_newfont(best_r->desc.name, true, false);
     } else {
 	/* Try rescaling the current font. */
-	char res[15][256];
+	split_t res;
 	varbuf_t r;
 	char *dash = "";
 	int i;
@@ -2227,7 +2594,7 @@ StepEfont_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params)
 	    efont_scale_size - 1UL;
 
 	if (efont_is_scalable) {
-	    split_name(full_efontname, res, sizeof(res));
+	    split_name(full_efontname, res);
 	    vb_init(&r);
 	    for (i = 0; i < 15; i++) {
 		switch (i) {
@@ -2235,6 +2602,8 @@ StepEfont_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params)
 		    vb_appendf(&r, "%s%lu", dash, new_font_size);
 		    break;
 		case 8:
+		case 9:
+		case 10:
 		case 12:
 		    vb_appendf(&r, "%s*", dash);
 		    break;
@@ -4529,108 +4898,6 @@ PA_EnterLeave_xaction(Widget w _is_unused, XEvent *event _is_unused,
     }
 }
 
-/*
- * This was formerly an action that handled certain Shift/Meta/Alt transitions.
- * It is a no-op now, present in case someone is using it in an old keymap.
- */
-void
-PA_KeymapNotify_xaction(Widget w _is_unused, XEvent *event,
-	String *params _is_unused, Cardinal *num_params _is_unused)
-{
-}
-
-static void
-query_window_state(void)
-{
-    Atom actual_type;
-    int actual_format;
-    unsigned long nitems;
-    unsigned long leftover;
-    unsigned char *data = NULL;
-    bool maximized_horz = false;
-    bool maximized_vert = false;
-    bool was_iconic = iconic;
-    bool was_maximized = maximized;
-    bool was_fullscreen = fullscreen;
-    bool now_fullscreen = false;
-
-    /* Get WM_STATE to see if we're iconified. */
-    if (XGetWindowProperty(display, XtWindow(toplevel), a_state, 0L,
-		(long)BUFSIZ, false, AnyPropertyType, &actual_type,
-		&actual_format, &nitems, &leftover, &data) == Success) {
-	if (actual_type == a_state && actual_format == 32) {
-	    if (*(unsigned long *)data == IconicState) {
-		iconic = true;
-		if (!initial_popup_ticking) {
-		    keypad_popdown(&keypad_was_up);
-		}
-	    } else {
-		iconic = false;
-		invert_icon(false);
-		if (initial_popup_ticking) {
-		    need_keypad_first_up = true;
-		} else {
-		    keypad_first_up();
-		}
-		if (keypad_was_up) {
-		    keypad_popup();
-		    keypad_was_up = false;
-		}
-	    }
-	}
-	XFree(data);
-    }
-    if (iconic != was_iconic)
-    {
-	vctrace(TC_UI, "%s\n", iconic? "Iconified": "Not iconified");
-    }
-
-    /* Get _NET_WM_STATE to see if we're maximized or fullscreen. */
-    data = NULL;
-    if (XGetWindowProperty(display, XtWindow(toplevel), a_net_wm_state, 0L,
-		(long)BUFSIZ, false, AnyPropertyType, &actual_type,
-		&actual_format, &nitems, &leftover, &data) == Success) {
-	if (actual_type == a_atom && actual_format == 32) {
-	    unsigned long item;
-	    Atom *prop = (Atom *)data;
-	    for (item = 0; item < nitems; item++)
-	    {
-		if (prop[item] == a_net_wm_state_maximized_horz) {
-		    maximized_horz = true;
-		}
-		if (prop[item] == a_net_wm_state_maximized_vert) {
-		    maximized_vert = true;
-		}
-		if (prop[item] == a_net_wm_state_fullscreen) {
-		    now_fullscreen = true;
-		}
-	    }
-	}
-	XFree(data);
-
-	maximized = (maximized_horz && maximized_vert);
-	fullscreen = now_fullscreen;
-    }
-    if (maximized != was_maximized || fullscreen != was_fullscreen) {
-	if (maximized != was_maximized) {
-	    vctrace(TC_UI, "%s\n", maximized? "Maximized": "Not maximized");
-	}
-	if (fullscreen != was_fullscreen) {
-	    vctrace(TC_UI, "%s\n", fullscreen? "Full-screen": "Not full-screen");
-	    st_changed(ST_FULLSCREEN, fullscreen);
-	}
-	menubar_snap_enable(!(maximized | fullscreen));
-
-	/*
-	 * If the integral keypad is on when we are maximized, then it is okay
-	 * to toggle it on and off. Otherwise, no.
-	 */
-	menubar_keypad_sensitive(!(maximized | fullscreen) ||
-		kp_placement != kp_integral ||
-		xappres.keypad_on);
-    }
-}
-
 void
 PA_StateChanged_xaction(Widget w _is_unused, XEvent *event, String *params,
 	Cardinal *num_params)
@@ -4639,18 +4906,27 @@ PA_StateChanged_xaction(Widget w _is_unused, XEvent *event, String *params,
     query_window_state();
 }
 
-/*
- * Handle Shift events: when the state of Shift, Alt, Meta or CapsLock changes.
+/**
+ * @brief Handle Shift events: when the state of Shift, Alt, Meta or CapsLock changes.
+ *
+ * @param[in] event_state	Mask of shift state
+ * @param[in] override		If true, ignore in_focus
  */
 void
-shift_event(int event_state)
+shift_event(int event_state, bool override)
 {
-    static int old_state;
-    bool shifted_now =
-	(event_state & (ShiftKeyDown | MetaKeyDown | AltKeyDown | CapsLock)) != 0;
+    if (!override && !in_focus) {
+	/* Ignore shift state changes when we don't have focus. */
+	vctrace(TC_UI, "deferring a shift transition to 0x%x\n", event_state);
+	suppressed_shift.valid = true;
+	suppressed_shift.mask = event_state;
+	return;
+    }
 
-    if (event_state != old_state) {
-	old_state = event_state;
+    bool shifted_now = (event_state & (ShiftKeyDown | MetaKeyDown | AltKeyDown | CapsLock)) != 0;
+
+    if (event_state != current_shift_mask) {
+	current_shift_mask = event_state;
 	status_shift_mode(event_state);
 	if (shifted != shifted_now) {
 	    shifted = shifted_now;
@@ -4688,34 +4964,53 @@ screen_focus(bool in)
      */
     if (!CONNECTED) {
 	in_focus = in;
-	return;
+    } else {
+
+	/*
+	 * Change the appearance of the cursor.  Make it hollow out or fill in
+	 * instantly, even if it was blinked off originally.
+	 */
+	cursor_off("focus", true, NULL);
+	in_focus = in;
+	cursor_on("focus");
+
+	/*
+	 * Slight kludge: If the crosshair cursor is enabled, redraw the whole
+	 * screen, to draw or erase it.
+	 */
+	if (toggled(CROSSHAIR)) {
+	    screen_changed = true;
+	    first_changed = 0;
+	    last_changed = ROWS*COLS;
+	    screen_disp(false);
+	}
+
+	/*
+	 * If we just came into focus and we're supposed to have a blinking
+	 * cursor, schedule a blink.
+	 */
+	if (in_focus && toggled(CURSOR_BLINK)) {
+	    schedule_cursor_blink();
+	}
     }
 
     /*
-     * Change the appearance of the cursor.  Make it hollow out or fill in
-     * instantly, even if it was blinked off originally.
+     * If we just came into focus, process suppressed shift transitions.
+     * If we just came out of focus, fake a no-shift state.
      */
-    cursor_off("focus", true, NULL);
-    in_focus = in;
-    cursor_on("focus");
-
-    /*
-     * Slight kludge: If the crosshair cursor is enabled, redraw the whole
-     * screen, to draw or erase it.
-     */
-    if (toggled(CROSSHAIR)) {
-	screen_changed = true;
-	first_changed = 0;
-	last_changed = ROWS*COLS;
-	screen_disp(false);
-    }
-
-    /*
-     * If we just came into focus and we're supposed to have a blinking
-     * cursor, schedule a blink.
-     */
-    if (in_focus && toggled(CURSOR_BLINK)) {
-	schedule_cursor_blink();
+    if (in) {
+	if (suppressed_shift.valid) {
+	    vctrace(TC_UI, "screen_focus: processing deferred shift 0x%x\n", suppressed_shift.mask);
+	    shift_event(suppressed_shift.mask, false);
+	    suppressed_shift.valid = false;
+	}
+    } else {
+	if (current_shift_mask != 0) {
+	    suppressed_shift.valid = true;
+	    suppressed_shift.mask = current_shift_mask;
+	    vctrace(TC_UI, "screen_focus: faking a 0x0 shift\n");
+	    shift_event(0, true);
+	}
     }
 }
 
@@ -4850,7 +5145,7 @@ screen_new_display_charsets(const char *realname)
 {
     char *rl;
     char *s0, *s;
-    char *fontname = NULL;
+    char *chosen_fontname = NULL;
     char *lff;
     bool font_found = false;
     const char *display_charsets;
@@ -4870,19 +5165,42 @@ screen_new_display_charsets(const char *realname)
 	}
     }
 
+    bool scale_switching = (scale.efontname != NULL) && scale.efontname[0] && scale.switching;
+
     /*
      * If the emulator font already implements one of those charsets, we're
      * done.
      */
-    if (charsets_present(efont_charset, efont_charset_dbcs, display_charsets)) {
+    if (!scale_switching && charsets_present(efont_charset, efont_charset_dbcs, display_charsets)) {
 	goto done;
+    }
+
+    /*
+     * If there is a scaled font, but we haven't tried it yet, see if it
+     * implements the right charset.
+     *
+     * If the specified efont is '3270', treat it like a family.
+     */
+    bool scale_override_3270 = xappres.efontname != NULL && !strcmp(xappres.efontname, "3270") &&
+	scale.efontname != NULL && !strncmp(scale.efontname, "3270", 4);
+    if ((efontname == NULL && (scale_override_3270 || (xappres.efontname == NULL && scale.efontname != NULL)))
+	    || scale_switching) {
+	lff = load_fixed_font(scale.efontname, display_charsets);
+	if (lff != NULL) {
+	    Free(lff);
+	} else {
+	    chosen_fontname = scale.efontname;
+	    if (scale_switching) {
+		efont_changed = true;
+	    }
+	}
     }
 
     /*
      * If the user chose an emulator font, but we haven't tried it yet,
      * see if it implements the right charset.
      */
-    if (efontname == NULL && xappres.efontname != NULL) {
+    if (chosen_fontname == NULL && efontname == NULL && xappres.efontname != NULL) {
 	lff = load_fixed_font(xappres.efontname, display_charsets);
 	if (lff != NULL) {
 	    if (strcmp(xappres.efontname, "3270")) {
@@ -4890,22 +5208,22 @@ screen_new_display_charsets(const char *realname)
 	    }
 	    Free(lff);
 	} else {
-	    fontname = xappres.efontname;
+	    chosen_fontname = xappres.efontname;
 	}
     }
 
     /*
      * Otherwise, try to get a font from the resize lists.
      */
-    if (fontname == NULL) {
+    if (chosen_fontname == NULL) {
 	rl = get_fresource("%s.%s", ResEmulatorFontList, display_charsets);
 	if (rl != NULL) {
 	    s0 = s = NewString(rl);
-	    while (!font_found && split_lresource(&s, &fontname) == 1) {
+	    while (!font_found && split_lresource(&s, &chosen_fontname) == 1) {
 		bool noauto = false;
 		char *fn = NULL;
 
-		split_font_list_entry(fontname, NULL, &noauto, NULL, &fn);
+		split_font_list_entry(chosen_fontname, NULL, &noauto, NULL, &fn);
 		if (noauto || !*fn) {
 		    continue;
 		}
@@ -4922,9 +5240,12 @@ screen_new_display_charsets(const char *realname)
 
 	if (!font_found &&
 	    (!strcasecmp(display_charsets, default_display_charset) ||
-	     !strcasecmp(display_charsets, "iso8859-1"))) {
-	    /* Try "fixed". */
-	    if ((lff = load_fixed_font("!fixed", display_charsets)) == NULL) {
+	     !strcasecmp(display_charsets, "iso8859-1") ||
+	     !strcasecmp(display_charsets, "iso10646-1"))) {
+	    /* Try "fixed-medium-r-normal", which is scalable, and then "fixed". */
+	    if ((lff = load_fixed_font("!fixed-medium-r-normal", display_charsets)) == NULL) {
+		font_found = true;
+	    } else if ((lff = load_fixed_font("!fixed", display_charsets)) == NULL) {
 		font_found = true;
 	    } else {
 		/* Fatal. */
@@ -4992,8 +5313,7 @@ screen_new_display_charsets(const char *realname)
 
 done:
     /* Set the appropriate global. */
-    Replace(required_display_charsets,
-	    display_charsets? NewString(display_charsets): NULL);
+    Replace(required_display_charsets, display_charsets? NewString(display_charsets): NULL);
     init_fonts_from_resources(required_display_charsets);
 
     return true;
@@ -5002,16 +5322,17 @@ done:
 void
 screen_newfont(const char *fontnames, bool do_popup, bool is_cs)
 {
-    char *old_font;
     char *lff;
 
     /* Do nothing, successfully. */
-    if (!is_cs && efontname && !strcmp(fontnames, efontname)) {
+    if (!is_cs && efontname && !strcasecmp(fontnames, efontname)) {
 	return;
     }
 
-    /* Save the old font before trying the new one. */
-    old_font = XtNewString(full_efontname);
+    if (!screen_safe_to_reconfigure()) {
+	vctrace(TC_UI, "screen_newfont: not safe to reconfigure, suppressing\n");
+	return;
+    }
 
     /* Try the new one. */
     if ((lff = load_fixed_font(fontnames, required_display_charsets)) != NULL) {
@@ -5019,7 +5340,6 @@ screen_newfont(const char *fontnames, bool do_popup, bool is_cs)
 	    popup_an_error("%s", lff);
 	}
 	Free(lff);
-	XtFree(old_font);
 	return;
     }
 
@@ -5077,8 +5397,8 @@ load_fixed_font(const char *names, const char *reqd_display_charsets)
     char *r;
 
 #if defined(DEBUG_FONTPICK) /*[*/
-    fprintf(stderr, "load_fixed_font(%s, %s)\n",
-	    names? names: "(wild)", reqd_display_charsets);
+    fprintf(stderr, "load_fixed_font(\"%s", \"%s\")\n",
+	    names? names: "*", reqd_display_charsets);
 #endif /*]*/
 
     /* Split out the names and character sets. */
@@ -5147,6 +5467,196 @@ charset_in_reqd(const char *charset, const char *reqd)
     return rv;
 }
 
+/**
+ * @brief Rank a partial-selector candidate's character set.
+ *
+ * @param[in] charset	Candidate character set
+ * @param[in] reqd	Required display character set list
+ *
+ * @return -1 if incompatible, otherwise a lower-is-better rank
+ */
+static int
+partial_charset_rank(const char *charset, const char *reqd)
+{
+    if (!strcasecmp(charset, "iso10646-1") &&
+	    (charset_in_reqd(charset, reqd) ||
+	     charset_in_reqd("iso8859-1", reqd))) {
+	return 0;
+    }
+    if (!charset_in_reqd(charset, reqd)) {
+	return -1;
+    }
+    return !strcasecmp(charset, "iso8859-1")? 1: 2;
+}
+
+/**
+ * @brief Determine whether an XLFD matches one partial-selector form.
+ *
+ * @param[in] font_name		Candidate XLFD
+ * @param[in] fields		Selector fragments
+ * @param[in] nfields		Number of selector fragments
+ * @param[in] has_foundry	true if the first fragment denotes the foundry
+ *
+ * @return true if the candidate matches the selector and required defaults
+ */
+static bool
+partial_efont_match(const char *font_name, char **fields, unsigned nfields,
+	bool has_foundry)
+{
+    split_t res;
+    unsigned first = has_foundry? 1: 2;
+    unsigned i;
+
+    if (split_name(font_name, res) != 15) {
+	return false;
+    }
+    for (i = 0; i < nfields; i++) {
+	if (strcasecmp(res[first + i], fields[i])) {
+	    return false;
+	}
+    }
+    if ((3 - first >= nfields && strcasecmp(res[3], "medium")) ||
+	    (4 - first >= nfields && strcasecmp(res[4], "r")) ||
+	    (5 - first >= nfields && strcasecmp(res[5], "normal"))) {
+	return false;
+    }
+    return !strcasecmp(res[11], "m") || !strcasecmp(res[11], "c");
+}
+
+/**
+ * @brief Construct a scalable XLFD for a target pixel height.
+ *
+ * @param[in] font_name		Source XLFD
+ * @param[in] pixel_size	Desired pixel height
+ *
+ * @return Allocated XLFD pattern
+ */
+static const char *
+scaled_efont_name(const char *font_name, unsigned pixel_size)
+{
+    split_t res;
+    varbuf_t r;
+    const char *dash = "";
+    int i;
+
+    split_name(font_name, res);
+    vb_init(&r);
+    for (i = 0; i < 15; i++) {
+	if (i == 7) {
+	    vb_appendf(&r, "%s%u", dash, pixel_size);
+	} else if (i == 8 || i == 9 || i == 10 || i == 12) {
+	    vb_appendf(&r, "%s*", dash);
+	} else {
+	    vb_appendf(&r, "%s%s", dash, res[i]);
+	}
+	dash = "-";
+    }
+    return txdFree(vb_consume(&r));
+}
+
+/**
+ * @brief Find the best partial-selector candidate for one selector form.
+ *
+ * @param[in] fields			Selector fragments
+ * @param[in] nfields			Number of selector fragments
+ * @param[in] has_foundry		True if the first fragment denotes the foundry
+ * @param[in] reqd_display_charset	Required display character set list
+ *
+ * @return Selected font name, or NULL if none matches
+ */
+static const char *
+find_partial_efont_pass(char **fields, unsigned nfields, bool has_foundry, const char *reqd_display_charset)
+{
+    const char *best_scalable = NULL;
+    const char *best_enumerated = NULL;
+    int scalable_rank = 0;
+    int enumerated_rank = 0;
+    int enumerated_size = -1;
+    dfc_t *d;
+
+    for (d = dfc; d != NULL; d = d->next) {
+	char res[15][256];
+	int charset_rank;
+	int pixel_size;
+	bool scalable;
+
+	if (!partial_efont_match(d->name, fields, nfields, has_foundry) ||
+		split_name(d->name, res) != 15) {
+	    continue;
+	}
+	charset_rank = partial_charset_rank(d->charset, reqd_display_charset);
+	if (charset_rank < 0) {
+	    continue;
+	}
+	scalable = getenv("NOSCALE") == NULL &&
+	    !strcmp(res[7], "0") && !strcmp(res[8], "0") &&
+	    !strcmp(res[12], "0");
+	if (scalable) {
+	    if (best_scalable == NULL || charset_rank < scalable_rank) {
+		best_scalable = d->name;
+		scalable_rank = charset_rank;
+	    }
+	    continue;
+	}
+	pixel_size = atoi(res[7]);
+	if (pixel_size <= (int)scale.font_height &&
+		(best_enumerated == NULL || charset_rank < enumerated_rank ||
+		 (charset_rank == enumerated_rank &&
+		  pixel_size > enumerated_size))) {
+	    best_enumerated = d->name;
+	    enumerated_size = pixel_size;
+	    enumerated_rank = charset_rank;
+	}
+    }
+    if (best_scalable != NULL) {
+	return scaled_efont_name(best_scalable, scale.font_height);
+    }
+    return best_enumerated;
+}
+
+/**
+ * @brief Resolve a partial SBCS font selector.
+ *
+ * @param[in] selector			Partial selector
+ * @param[in] reqd_display_charset	Required display character set list
+ *
+ * @return Selected font name, or NULL if none matches
+ */
+static const char *
+find_partial_efont(const char *selector, const char *reqd_display_charset)
+{
+    char *copy = NewString(selector);
+    char *fields[5];
+    char *s = copy;
+    char *field;
+    char *lasts = NULL;
+    unsigned nfields = 0;
+    const char *result = NULL;
+
+    while ((field = strtok_r(s, "-", &lasts)) != NULL) {
+	s = NULL;
+	if (!*field || nfields == array_count(fields)) {
+	    Free(copy);
+	    return NULL;
+	}
+	fields[nfields++] = field;
+    }
+    if (!nfields) {
+	Free(copy);
+	return NULL;
+    }
+    if (nfields <= 4) {
+	result = find_partial_efont_pass(fields, nfields, false,
+		reqd_display_charset);
+    }
+    if (result == NULL && nfields > 1) {
+	result = find_partial_efont_pass(fields, nfields, true,
+		reqd_display_charset);
+    }
+    Free(copy);
+    return result;
+}
+
 /*
  * Load and query one font.
  * Returns NULL (okay) or an error message.
@@ -5156,12 +5666,11 @@ lff_single(const char *name, const char *reqd_display_charset, bool is_dbcs)
 {
     XFontStruct *g;
     const char *best = NULL;
+    const char *partial = NULL;
 
-#if defined(DEBUG_FONTPICK) /*[*/
-    fprintf(stderr, "lff_single: name %s, cs %s, %s\n",
+    vctrace(TC_UI, "lff_single: name %s, cs %s, %s\n",
 	    name? name: "(wild)",
 	    reqd_display_charset, is_dbcs? "dbcs": "sbcs");
-#endif /*]*/
 
     if (name && *name == '!') {
 	name++;
@@ -5177,31 +5686,37 @@ lff_single(const char *name, const char *reqd_display_charset, bool is_dbcs)
 	/* Check the character set */
 	names = XListFontsWithInfo(display, name, 1, &count, &f);
 	if (names == NULL) {
-	    return Asprintf("Font %s\nnot found", name);
+	    if (is_dbcs || (partial = find_partial_efont(name,
+		    reqd_display_charset)) == NULL) {
+		return Asprintf("Font %s:\nno matching font or font family found",
+			scatv(name));
+	    }
+	    best = partial;
+	    goto load;
 	}
 	if (XGetFontProperty(f, a_spacing, &svalue)) {
 	    spacing = XGetAtomName(display, svalue);
 	    txdFree(spacing);
 	} else {
 	    XFreeFontInfo(names, f, count);
-	    return Asprintf("Font %s\nhas no spacing property", name);
+	    return Asprintf("Font %s\nhas no spacing property", scatv(name));
 	}
 	if (strcasecmp(spacing, "c") && strcasecmp(spacing, "m")) {
 	    XFreeFontInfo(names, f, count);
 	    return Asprintf("Font %s\nhas invalid spacing property '%s'",
-		    name, spacing);
+		    scatv(name), spacing);
 	}
 	if (XGetFontProperty(f, a_registry, &svalue)) {
 	    family_name = XGetAtomName(display, svalue);
 	} else {
 	    XFreeFontInfo(names, f, count);
-	    return Asprintf("Font %s\nhas no registry property", name);
+	    return Asprintf("Font %s\nhas no registry property", scatv(name));
 	}
 	if (XGetFontProperty(f, a_encoding, &svalue)) {
 	    font_encoding = XGetAtomName(display, svalue);
 	} else {
 	    XFreeFontInfo(names, f, count);
-	    return Asprintf("Font %s\nhas no encoding property", name);
+	    return Asprintf("Font %s\nhas no encoding property", scatv(name));
 	}
 	if (font_encoding[0] == '-') {
 	    fe = font_encoding + 1;
@@ -5213,7 +5728,7 @@ lff_single(const char *name, const char *reqd_display_charset, bool is_dbcs)
 	Free(family_name);
 	Free(font_encoding);
 	if (!charset_in_reqd(charset, reqd_display_charset)) {
-	    char *r = Asprintf("Font %s\nimplements %s, not %s\n", name,
+	    char *r = Asprintf("Font %s\nimplements %s, not %s\n", scatv(name),
 		    charset, reqd_display_charset);
 
 	    Free(charset);
@@ -5231,8 +5746,8 @@ lff_single(const char *name, const char *reqd_display_charset, bool is_dbcs)
 	cookie = NULL;
 	while (dfc_search_family(reqd_display_charset, &d, &cookie)) {
 	    if (best == NULL ||
-		(labs(d->points - 14) <
-		 labs(best_pixel_size - 14)) ||
+		(labs(d->points - scale.font_height) <
+		 labs(best_pixel_size - scale.font_height)) ||
 		(best_weight == NULL ||
 		 (!strcasecmp(best_weight, "bold") &&
 		  strcasecmp(d->weight, "bold")))) {
@@ -5246,9 +5761,10 @@ lff_single(const char *name, const char *reqd_display_charset, bool is_dbcs)
 	}
     }
 
+load:
     g = XLoadQueryFont(display, best);
     if (g == NULL) {
-	return Asprintf("Font %s could not be loaded", best);
+	return Asprintf("Font %s could not be loaded", scatv(best));
     }
     set_font_globals(g, best, best, g->fid, is_dbcs);
     return NULL;
@@ -5336,11 +5852,11 @@ set_font_globals(XFontStruct *f, const char *ef, const char *fef, Font ff,
     efont_has_variants = getenv("NOVARIANTS")? false:
 	check_variants(full_efontname);
     if (efont_is_scalable) {
-	vctrace(TC_UI, "Font is scalable\n");
+	vctrace(TC_UI, "set_font_globals: font %s is scalable\n", ef);
     } else if (efont_has_variants) {
-	vctrace(TC_UI, "Font has size variants\n");
+	vctrace(TC_UI, "set_font_globals: font %s has size variants\n", ef);
     } else {
-	vctrace(TC_UI, "Font cannot be resized\n");
+	vctrace(TC_UI, "set_font_globals: font %s cannot be resized\n", ef);
     }
     efont_scale_size = (efont_is_scalable || efont_has_variants)? pixel_size: 0;
 
@@ -5434,9 +5950,11 @@ font_init(void)
 void
 screen_remodel(int mn, int ovc, int ovr)
 {
-    if (CONNECTED ||
-	(model_num == mn && ovc == ov_cols && ovr == ov_rows)) {
-	    return;
+    if (CONNECTED || (model_num == mn && ovc == ov_cols && ovr == ov_rows)) {
+	return;
+    }
+    if (!screen_safe_to_reconfigure()) {
+	return;
     }
 
     model_changed = true;
@@ -5472,10 +5990,26 @@ screen_extended(bool extended _is_unused)
     model_changed = true;
 }
 
+/**
+ * @brief Verifies that it is safe to change the screen dimensions
+ *
+ * @returns true if it is safe
+ */
 bool
 model_can_change(void)
 {
-    return true;
+    return screen_safe_to_reconfigure();
+}
+
+/**
+ * @brief Verifies that it is safe to change the host code page
+ *
+ * @returns true if it is safe
+ */
+bool
+codepage_can_change(void)
+{
+    return screen_safe_to_reconfigure();
 }
 
 void
@@ -5514,34 +6048,38 @@ screen_newscheme(char *s)
  * Change host code pages.
  */
 void
-screen_newcodepage(char *cpname)
+screen_newcodepage(const char *cpname)
 {
-    char *old_codepage = NewString(get_codepage_name());
+    if (!screen_safe_to_reconfigure()) {
+	vctrace(TC_UI, "screen_newcodepage: not safe to reconfigure, suppressing\n");
+	return;
+    }
+
+    char *prev_codepage = NewString(get_codepage_name());
 
     switch (codepage_init(cpname)) {
     case CS_OKAY:
 	/* Success. */
-	Free(old_codepage);
 	st_changed(ST_CODEPAGE, true);
-	codepage_changed = true;
+	if (strcmp(get_codepage_name(), prev_codepage)) {
+	    codepage_changed = true;
+	}
 	break;
     case CS_NOTFOUND:
-	Free(old_codepage);
 	popup_an_error("Cannot find definition of host code page '%s'", scatv(cpname));
 	break;
     case CS_BAD:
-	Free(old_codepage);
 	popup_an_error("Invalid code page definition for '%s'", scatv(cpname));
 	break;
     case CS_PREREQ:
-	Free(old_codepage);
 	popup_an_error("No fonts for host code page '%s'", scatv(cpname));
 	break;
     case CS_ILLEGAL:
 	/* Error already popped up. */
-	Free(old_codepage);
 	break;
     }
+
+    Free(prev_codepage);
 }
 
 /*
@@ -5550,11 +6088,6 @@ screen_newcodepage(char *cpname)
 void
 ring_bell(void)
 {
-    static XGCValues xgcv;
-    static GC bgc;
-    static int initted;
-    struct timeval tv;
-
     /* Ring the real display's bell. */
     if (!appres.interactive.visual_bell) {
 	XBell(display, xappres.bell_volume);
@@ -5569,27 +6102,9 @@ ring_bell(void)
 	}
     }
 
-    if (!appres.interactive.visual_bell || !ss->exposed_yet) {
-	return;
+    if (appres.interactive.visual_bell) {
+	flash_screen();
     }
-
-    /* Do a screen flash. */
-
-    if (!initted) {
-	xgcv.function = GXinvert;
-	bgc = XtGetGC(toplevel, GCFunction, &xgcv);
-	initted = 1;
-    }
-    screen_disp(false);
-    XFillRectangle(display, ss->window, bgc,
-	0, 0, ss->screen_width, ss->screen_height);
-    XSync(display, 0);
-    tv.tv_sec = 0;
-    tv.tv_usec = 125000;
-    select(0, NULL, NULL, NULL, &tv);
-    XFillRectangle(display, ss->window, bgc,
-	0, 0, ss->screen_width, ss->screen_height);
-    XSync(display, 0);
 }
 
 /*
@@ -5608,8 +6123,6 @@ PA_WMProtocols_xaction(Widget w, XEvent *event, String *params,
 	} else {
 	    XtPopdown(w);
 	}
-    } else if ((Atom)cme->data.l[0] == a_save_yourself && w == toplevel) {
-	save_yourself();
     }
 }
 
@@ -5921,6 +6434,67 @@ add_font_to_menu(char *label, const char *font)
     return true;
 }
 
+/**
+ * @brief Rebuild the list of partial font-family selectors.
+ *
+ * @param charset_name Comma-separated required display character sets.
+ */
+static void
+init_font_families(const char *charset_name)
+{
+    font_family_list_t names;
+    struct font_family *family;
+    struct font_family *last = NULL;
+    const char **cached_names;
+    dfc_t *d;
+    size_t i;
+    size_t nfonts = 0;
+
+    while (font_families != NULL) {
+	family = font_families->next;
+	Free(font_families->name);
+	Free(font_families);
+	font_families = family;
+    }
+    font_family_count = 0;
+    if (dbcs || charset_name == NULL) {
+	return;
+    }
+
+    for (d = dfc; d != NULL; d = d->next) {
+	if (d->good) {
+	    nfonts++;
+	}
+    }
+    if (nfonts == 0) {
+	return;
+    }
+    cached_names = (const char **)Malloc(nfonts * sizeof(*cached_names));
+    for (d = dfc, i = 0; d != NULL; d = d->next) {
+	if (d->good) {
+	    cached_names[i++] = d->name;
+	}
+    }
+    font_family_list(cached_names, nfonts, charset_name, &names);
+    Free(cached_names);
+    for (i = 0; i <= names.count; i++) {
+	if (i == 0 && !have_3270_fonts) {
+	    continue;
+	}
+	family = (struct font_family *)XtMalloc(sizeof(*family));
+	family->name = i? names.names[i - 1]: NewString("3270");
+	family->next = NULL;
+	if (last == NULL) {
+	    font_families = family;
+	} else {
+	    last->next = family;
+	}
+	last = family;
+	font_family_count++;
+    }
+    Free(names.names);
+}
+
 /*
  * Resize font list parser.
  */
@@ -5955,6 +6529,7 @@ init_fonts_from_resources(char *charset_name)
     }
     font_last = NULL;
     font_count = 0;
+    resource_font_count = 0;
 
     /* If there's no character set, we're done. */
     if (charset_name == NULL) {
@@ -5971,7 +6546,7 @@ init_fonts_from_resources(char *charset_name)
 	bool resize;
 	char **matches;
 	int count;
-	char *plus;
+	const char *plus;
 	char *fcopy;
 
 	ns = ms = NewString(ms);
@@ -5990,11 +6565,22 @@ init_fonts_from_resources(char *charset_name)
 		continue;
 	    }
 
-	    /* Add it to the font_list (menu). */
-	    if (!add_font_to_menu((label != NULL)? label: NO_BANG(font),
-			font)) {
+	    /* Add it to the font_list (menu) if it exists. */
+	    fcopy = NewString(NO_BANG(font));
+	    txdFree(fcopy);
+	    if ((plus = strchr(fcopy, '+')) != NULL) {
+		*(fcopy + (plus - fcopy)) = '\0';
+	    }
+	    matches = XListFontsWithInfo(display, NO_BANG(fcopy), 1, &count, &fs);
+	    if (matches == NULL) {
+		vctrace(TC_UI, "init_fonts_from_resources: no such font %s\n", NO_BANG(fcopy));
 		continue;
 	    }
+	    XFreeFontInfo(matches, fs, count);
+	    if (!add_font_to_menu((label != NULL)? label: NO_BANG(font), font)) {
+		continue;
+	    }
+	    resource_font_count++;
 
 	    /* Add it to the resize menu, if possible. */
 	    if (!resize) {
@@ -6004,15 +6590,9 @@ init_fonts_from_resources(char *charset_name)
 	     * If DBCS (names split by +), we need to load both, and use the
 	     * maximum height, width and descent of the two,
 	     */
-	    fcopy = NewString(NO_BANG(font));
-	    plus = strchr(fcopy, '+');
-	    if (plus != NULL) {
-		*plus = '\0';
-	    }
 	    matches = XListFontsWithInfo(display, fcopy, 1, &count, &fs);
 	    if (matches == NULL) {
 		vctrace(TC_UI, "init_fonts_from_resources: no such font %s\n", font);
-		Free(fcopy);
 		continue;
 	    }
 	    r = (struct rsfont *)XtMalloc(sizeof(*r));
@@ -6028,7 +6608,6 @@ init_fonts_from_resources(char *charset_name)
 		matches = XListFontsWithInfo(display, plus + 1, 1, &count, &fs);
 		if (matches == NULL) {
 		    vctrace(TC_UI, "init_fonts_from_resources: no such font %s\n", plus + 1);
-		    Free(fcopy);
 		    continue;
 		}
 		w = fCHAR_WIDTH(fs);
@@ -6043,7 +6622,6 @@ init_fonts_from_resources(char *charset_name)
 		}
 		XFreeFontInfo(matches, fs, count);
 	    }
-	    Free(fcopy);
 
 	    r->next = resource_rsfonts;
 	    resource_rsfonts = r;
@@ -6056,11 +6634,13 @@ init_fonts_from_resources(char *charset_name)
      * list, we're done.
      */
     if (dbcs) {
+	init_font_families(charset_name);
 	return;
     }
 
     /* Add 'fixed' to the menu, so there's at least one alternative. */
-    add_font_to_menu("fixed", "!fixed");
+    const char *fx = find_partial_efont("fixed-medium-r-normal", "iso10646-1");
+    add_font_to_menu("fixed", fx? "!fixed-medium-r-normal": "!fixed");
 
     /* Expand out wild-cards based on the display character set names. */
     buf = dupcsn = NewString(charset_name);
@@ -6095,6 +6675,7 @@ init_fonts_from_resources(char *charset_name)
 	}
     }
     Free(dupcsn);
+    init_font_families(charset_name);
 }
 
 /*
@@ -6107,22 +6688,22 @@ init_fonts_from_resources(char *charset_name)
 static char *
 find_next_variant(const char *font_name, void **dp, int *size)
 {
-    char res[15][256];
+    split_t res;
     dfc_t *d;
     dfc_t **xdp = (dfc_t **)dp;
 
     /* Split out the fields for this font. */
-    split_name(font_name, res, sizeof(res));
+    split_name(font_name, res);
 
     for (d = *xdp? (*xdp)->next: dfc; d != NULL; d = d->next) {
 	bool matches = true;
-	char res_check[15][256];
+	split_t res_check;
 	int i;
 
 	if (!strcasecmp(font_name, d->name) || !d->good) {
 	    continue;
 	}
-	split_name(d->name, res_check, sizeof(res_check));
+	split_name(d->name, res_check);
 	for (i = 0; matches && i < 15; i++) {
 	    switch (i) {
 	    case 7:
@@ -6230,7 +6811,7 @@ compute_area(struct rsfont_desc *r)
 struct rsfont_desc *
 allocate_rsfont(int p)
 {
-    char res[15][256];
+    split_t res;
     varbuf_t rv;
     char *dash = "";
     char *new_font_name;
@@ -6240,7 +6821,7 @@ allocate_rsfont(int p)
     struct rsfont_desc *r;
     int i;
 
-    split_name(full_efontname, res, sizeof(res));
+    split_name(full_efontname, res);
     vb_init(&rv);
     dash = "";
     for (i = 0; i < 15; i++) {
@@ -6249,6 +6830,8 @@ allocate_rsfont(int p)
 	    vb_appendf(&rv, "%s%i", dash, p);
 	    break;
 	case 8:
+	case 9:
+	case 10:
 	case 12:
 	    vb_appendf(&rv, "%s*", dash);
 	    break;
@@ -6264,20 +6847,22 @@ allocate_rsfont(int p)
     matches = XListFontsWithInfo(display, new_font_name, 1, &count, &fs);
     if (matches == NULL) {
 	/* XXX: This could mess with the binary search. */
+	Free(new_font_name);
 	return NULL;
     }
-    r = Malloc(sizeof(struct rsfont_desc));
-    r->name = XtNewString(new_font_name);
+    r = Calloc(1, sizeof(struct rsfont_desc));
+    r->name = new_font_name;
     r->width = fCHAR_WIDTH(fs);
     r->height = fCHAR_HEIGHT(fs);
     r->descent = fs->descent;
+    r->pixelsize = p;
     XFreeFontInfo(matches, fs, count);
     return r;
 }
 
 /* Search for the best scalable font. */
 static struct rsfont_desc *
-search_scalable(drc_t *d)
+search_scalable(drc_t *d, int target_height, bool use_pixelsize)
 {
     struct rsfont_desc *best = NULL;
     struct rsfont_desc *r;
@@ -6287,7 +6872,7 @@ search_scalable(drc_t *d)
     bool any = false;
 
     /*
-     * Find the font with the largest area that fits within the requested
+     * Find the font with the largest area or height that fits within the requested
      * dimensions.
      *
      * Classic binary search.
@@ -6296,28 +6881,42 @@ search_scalable(drc_t *d)
     while (true) {
 	int cnext;
 
-	vctrace(TC_UI, "%s [%d %d %d]", any? ";": "    search_scalable:",
-		low_bound, current, high_bound);
+	if (any) {
+	    vctrace(TC_UI, ";");
+	} else {
+	    vctrace(TC_UI, " search_scalable(");
+	    if (use_pixelsize) {
+		vctrace(TC_UI, "%d", target_height);
+	    }
+	    vctrace(TC_UI, "):");
+	}
+	vctrace(TC_UI, " [%d %d %d]", low_bound, current, high_bound);
 	any = true;
 	if ((r = d->u.rsfont_descs[current]) == NULL) {
 	    /* This is a new size. */
 	    r = allocate_rsfont(current);
 	    if (r != NULL) {
 		vctrace(TC_UI, "*");
-		compute_area(r);
 		d->u.rsfont_descs[current] = r;
 	    } else {
 		vctrace(TC_UI, " no font\n");
 		return NULL;
 	    }
 	}
+	if (!use_pixelsize) {
+	    compute_area(r);
+	}
 
-	if (r->total_width > cn.width || r->total_height > cn.height) {
+	bool too_big = use_pixelsize?
+	    (r->pixelsize > target_height):
+	    (r->total_width > cn.width || r->total_height > cn.height);
+
+	if (too_big) {
 	    /* Too big. */
 	    vctrace(TC_UI, " too big");
 	    if (current == F_MIN) {
 		/* Nothing fits. */
-		vctrace(TC_UI, ", nothing fits\n");
+		vctrace(TC_UI, ", nothing fits -> %d\n", current);
 		return r;
 	    }
 
@@ -6339,7 +6938,7 @@ search_scalable(drc_t *d)
 	/* Try going up to see if we can do better. */
 	cnext = current + (high_bound - current) / 2;
 	if (cnext == current) {
-	    vctrace(TC_UI, ", can't go up\n");
+	    vctrace(TC_UI, ", can't go up -> %d\n", current);
 	    return r;
 	}
 	low_bound = current - 1;
@@ -6351,7 +6950,7 @@ search_scalable(drc_t *d)
 
 /* Generate a resize cache for a scalable font, and search it. */
 static struct rsfont_desc *
-generate_scalable(char *key)
+generate_scalable(char *key, int target_height, bool use_pixelsize)
 {
     drc_t *d;
 
@@ -6366,7 +6965,7 @@ generate_scalable(char *key)
     drc = d;
 
     /* Search the list. */
-    return search_scalable(d);
+    return search_scalable(d, target_height, use_pixelsize);
 }
 
 /* Perform a resize operation. */
@@ -6374,7 +6973,7 @@ static void
 do_resize(void)
 {
     struct rsfont *r;
-    struct rsfont_desc *best = (struct rsfont_desc *) NULL;
+    struct rsfont_desc *best = NULL;
     struct rsfont *rcand = NULL;
 
     if (nss.standard_font && !efont_scale_size) {
@@ -6393,7 +6992,7 @@ do_resize(void)
      * minimum size.
      */
     if (!dbcs && nss.standard_font) {
-	char res[15][256];
+	split_t res;
 	varbuf_t rv;
 	int i;
 	char *dash = "";
@@ -6401,7 +7000,7 @@ do_resize(void)
 	drc_t *d;
 
 	/* Construct the cache key. */
-	split_name(full_efontname, res, sizeof(res));
+	split_name(full_efontname, res);
 	vb_init(&rv);
 	for (i = 0; i < 7; i++) {
 	    vb_appendf(&rv, "%s%s", dash, res[i]);
@@ -6418,14 +7017,14 @@ do_resize(void)
 	if (d != NULL) {
 	    if (d->scalable) {
 		vctrace(TC_UI, "Found scalable font %s in drc\n", key);
-		best = search_scalable(d);
+		best = search_scalable(d, -1, false);
 	    } else {
 		vctrace(TC_UI, "Found non-scalable font %s in drc\n", key);
 		rcand = d->u.rsfonts;
 	    }
 	} else {
 	    if (efont_is_scalable) {
-		best = generate_scalable(key);
+		best = generate_scalable(key, -1, false);
 	    } else {
 		rcand = generate_non_scalable(key);
 	    }
@@ -6478,26 +7077,97 @@ do_resize(void)
 	vctrace(TC_UI, "setting fixed_from cn %dx%d\n", cn.width, cn.height);
 	fixed_width = cn.width;
 	fixed_height = cn.height;
-	screen_newfont(best->name, false, false);
+	screen_newfont(best->name, false, true);
     }
 }
 
+/**
+ * @brief Find a scaled non-3270 font for a new scale size.
+ *
+ * @returns Font name, or NULL.
+ */
+static const char *
+resize_font_for_scale(void)
+{
+    struct rsfont *r;
+    struct rsfont_desc *best = NULL;
+    struct rsfont *rcand = NULL;
+
+    if (nss.standard_font && !efont_scale_size) {
+	return NULL;
+    }
+
+    /* Search. */
+    if (!dbcs && nss.standard_font) {
+	split_t res;
+	varbuf_t rv;
+	int i;
+	char *dash = "";
+	char *key;
+	drc_t *d;
+
+	/* Construct the cache key. */
+	split_name(full_efontname, res);
+	vb_init(&rv);
+	for (i = 0; i < 7; i++) {
+	    vb_appendf(&rv, "%s%s", dash, res[i]);
+	    dash = "-";
+	}
+	key = vb_consume(&rv);
+
+	/* Seach for a match. */
+	for (d = drc; d != NULL; d = d->next) {
+	    if (!strcasecmp(key, d->key)) {
+		break;
+	    }
+	}
+	if (d != NULL) {
+	    if (d->scalable) {
+		vctrace(TC_UI, "Found scalable font %s in drc\n", key);
+		best = search_scalable(d, scale.font_height, true);
+	    } else {
+		vctrace(TC_UI, "Found non-scalable font %s in drc\n", key);
+		rcand = d->u.rsfonts;
+	    }
+	} else {
+	    if (efont_is_scalable) {
+		best = generate_scalable(key, scale.font_height, true);
+	    } else {
+		rcand = generate_non_scalable(key);
+	    }
+	}
+    } else {
+	rcand = resource_rsfonts;
+    }
+
+    /* Find the font with the largest height that fits within the rescaled height. */
+    for (r = rcand; r != (struct rsfont *) NULL; r = r->next) {
+	if (r->desc.height < scale.font_height && (best == NULL || r->desc.height > best->height)) {
+	    best = &r->desc;
+	}
+    }
+
+    return best? best->name: NULL;
+}
+
 /*
- * Timeout routine called 0.5 sec after x3270 receives the last ConfigureNotify
+ * Timeout routine called 0.1 sec after x3270 receives the last ConfigureNotify
  * message.  This is for window managers that use 'continuous' move or resize
  * actions, so we don't do anything until they stop sending us events.
  */
 
 static void
-stream_end(XtPointer closure _is_unused, XtIntervalId *id _is_unused)
+process_configure(bool from_timeout)
 {
     bool needs_moving = false;
 
-    vctrace(TC_UI, "Stream timer expired %hux%hu+%hd+%hd\n",
+    vctrace(TC_UI, "process_configure(%s) %hux%hu+%hd+%hd\n",
+	    from_timeout? "timeout": "synchronous",
 	    cn.width, cn.height, cn.x, cn.y);
 
     /* Not ticking any more. */
     cn.ticking = false;
+    st_changed(ST_UNSAFE, false);
 
     /* Save the new coordinates in globals for next time. */
     if (cn.x != main_x || cn.y != main_y) {
@@ -6517,36 +7187,55 @@ stream_end(XtPointer closure _is_unused, XtIntervalId *id _is_unused)
     if (needs_moving && !iconic) {
 	keypad_move();
 	popups_move();
+	st_changed(ST_MOVING, true);
     }
+}
+
+/* Timeout callback. */
+static void
+stream_end(XtPointer closure _is_unused, XtIntervalId *id _is_unused)
+{
+    /* Not ticking any more. */
+    cn.ticking = false;
+    st_changed(ST_UNSAFE, false);
+    process_configure(true);
 }
 
 void
 PA_ConfigureNotify_xaction(Widget w _is_unused, XEvent *event,
 	String *params _is_unused, Cardinal *num_params _is_unused)
 {
-    XConfigureEvent *re = (XConfigureEvent *) event;
-    Position xx, yy;
-
     xaction_debug(PA_ConfigureNotify_xaction, event, params, num_params);
-
-    if (resized_pending) {
-	XtRemoveTimeOut(resized_id);
-	resized_pending = false;
-    }
-    if (snap_pending) {
-	XtRemoveTimeOut(snap_id);
-	snap_pending = false;
-    }
 
     /*
      * Get the new window coordinates.  If the configure event reports it
      * as (0,0), ask for it explicitly.
      */
+    XConfigureEvent *re = (XConfigureEvent *)event;
+    Position xx, yy;
     if (re->x || re->y) {
 	xx = re->x;
 	yy = re->y;
     } else {
 	XtVaGetValues(toplevel, XtNx, &xx, XtNy, &yy, NULL);
+    }
+
+    /* See if we're maximized. */
+    query_window_state();
+
+    const char *msec_env = ut_getenv("X3270CNMSEC");
+    if (msec_env == NULL  && re->width == main_width && re->height == main_height) {
+	/* The dimensions are what what we want. */
+	if (cn.ticking) {
+	    /* No need for the timeout. cn.ticking will be cleared by process_configure(). */
+	    XtRemoveTimeOut(cn.id);
+	}
+	cn.width = main_width;
+	cn.height = main_height;
+	cn.x = xx;
+	cn.y = yy;
+	process_configure(false);
+	return;
     }
 
     /* Save the latest values. */
@@ -6555,8 +7244,6 @@ PA_ConfigureNotify_xaction(Widget w _is_unused, XEvent *event,
     cn.width = re->width;
     cn.height = re->height;
 
-    /* See if we're maximized. */
-    query_window_state();
     if (user_resize_allowed) {
 	/* Take the current dimensions as fixed. */
 	vctrace(TC_UI, "setting fixed %dx%d\n", cn.width, cn.height);
@@ -6564,12 +7251,20 @@ PA_ConfigureNotify_xaction(Widget w _is_unused, XEvent *event,
 	fixed_height = cn.height;
     }
 
-    /* Set the stream timer for 0.5 sec from now. */
+    /* Set or reset the stream timer for 0.1 sec from now. */
     if (cn.ticking) {
 	XtRemoveTimeOut(cn.id);
     }
-    cn.id = XtAppAddTimeOut(appcontext, 500, stream_end, 0);
+    int msec = 0;
+    if (msec_env != NULL) {
+	msec = atoi(msec_env);
+    }
+    if (msec <= 0) {
+	msec = 100;
+    }
+    cn.id = XtAppAddTimeOut(appcontext, msec, stream_end, 0);
     cn.ticking = true;
+    st_changed(ST_UNSAFE, true);
 }
 
 /*
@@ -7037,7 +7732,7 @@ dfc_init(void)
     int count;
     int i;
     dfc_t *d, *e;
-    char nl_arr[15][256];
+    split_t nl_arr;
     dfc_t *c_first = NULL;
     dfc_t *c_last = NULL;
     dfc_t *m_first = NULL;
@@ -7049,15 +7744,18 @@ dfc_init(void)
 	Error("No fonts");
     }
     for (i = 0; i < count; i++) {
+	if (!strncmp(namelist[i], "3270", 4)) {
+	    have_3270_fonts = true;
+	}
+
 	/* Pick apart the font names. */
-	int nf = split_name(namelist[i], nl_arr, sizeof(nl_arr));
+	int nf = split_name(namelist[i], nl_arr);
 	int good = true;
 
 	if ((nf == 1 && strncmp(nl_arr[0], "3270", 4)) ||
 	    (nf != 15) ||
-	    (strcasecmp(nl_arr[4], "r") ||
-	     (strcasecmp(nl_arr[11], "c") &&
-	      strcasecmp(nl_arr[11], "m"))) ||
+	    (strcasecmp(nl_arr[11], "c") &&
+	     strcasecmp(nl_arr[11], "m")) ||
 	    (getenv("NOSCALE") != NULL &&
 	     !strcmp(nl_arr[7], "0") &&
 	     !strcmp(nl_arr[8], "0") &&
@@ -7162,7 +7860,7 @@ dfc_search_family(const char *charset, dfc_t **dp, void **cookie)
 static bool
 check_scalable(const char *font_name)
 {
-    char res[15][256];
+    split_t res;
     varbuf_t r1, r2;
     char *dash = "";
     int i;
@@ -7170,7 +7868,7 @@ check_scalable(const char *font_name)
     dfc_t *d;
 
     /* Construct the target names. */
-    split_name(font_name, res, sizeof(res));
+    split_name(font_name, res);
     vb_init(&r1);
     vb_init(&r2);
     for (i = 0; i < 15; i++) {
@@ -7208,21 +7906,21 @@ check_scalable(const char *font_name)
 static bool
 check_variants(const char *font_name)
 {
-    char res[15][256];
+    split_t res;
     dfc_t *d;
 
     /* Split out the fields for this font. */
-    split_name(font_name, res, sizeof(res));
+    split_name(font_name, res);
 
     for (d = dfc; d != NULL; d = d->next) {
 	bool matches = true;
-	char res_check[15][256];
+	split_t res_check;
 	int i;
 
 	if (!strcasecmp(font_name, d->name)) {
 	    continue;
 	}
-	split_name(d->name, res_check, sizeof(res_check));
+	split_name(d->name, res_check);
 	for (i = 0; matches && i < 15; i++) {
 	    switch (i) {
 		case 7:
@@ -7254,7 +7952,7 @@ check_variants(const char *font_name)
 static char *
 find_variant(const char *font_name, bool bigger)
 {
-    char res[15][256];
+    split_t res;
     int psize;
     void *d = NULL;
     int best_psize = -1;
@@ -7263,7 +7961,7 @@ find_variant(const char *font_name, bool bigger)
     int p;
 
     /* Split out the fields for this font and find its size. */
-    split_name(font_name, res, sizeof(res));
+    split_name(font_name, res);
     psize = atoi(res[7]);
 
     /* Find the best match. */
@@ -7370,6 +8068,17 @@ screen_set_title(const char *title)
 }
 
 /**
+ * @brief Checks if it is safe to reconfigure the screen.
+ *
+ * @returns true if it is safe.
+ */
+bool
+screen_safe_to_reconfigure(void)
+{
+    return !cn.ticking;
+}
+
+/**
  * Screen module registration.
  */
 void
@@ -7394,7 +8103,9 @@ screen_register(void)
 	{ AnWindowState,	WindowState_action,	ACTION_KE }
     };
     static query_t queries[] = {
+	{ KwFont, efont_dump, NULL, QF_MULTILINE | QF_TRACEHDR },
 	{ KwWindowId, windowid_dump, NULL, QF_TRACEHDR },
+	{ KwWindowScale, scale_dump, NULL, QF_TRACEHDR },
     };
 
     /* Register our toggles. */

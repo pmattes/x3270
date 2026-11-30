@@ -29,22 +29,12 @@
  */
 
 /*
- *	dialogc.h
+ *	dialog.h
  *		Global declarations for dialog.c.
  */
 
-typedef struct sr {
-    struct sr *next;
-    Widget w;
-    bool *bvar1;
-    bool bval1;
-    bool *bvar2;
-    bool bval2;
-    bool *bvar3;
-    bool bval3;
-    bool is_value;
-    bool has_focus;
-} sr_t;
+#if !defined(_DIALOG_H) /*[*/
+# define _DIALOG_H 1
 
 struct toggle_list {                    /* List of toggle widgets */
     Widget *widgets;
@@ -57,10 +47,11 @@ extern text_t t_unixfile;
 extern text_t t_command;
 extern bool s_true, s_false;
 
-void dialog_set(sr_t **, Widget);
+typedef struct dctx *dctx_t;
+void dialog_alloc(Widget shell, Widget focus, dctx_t *dctx);
 void dialog_apply_bitmap(Widget w, Pixmap p);
-void dialog_check_sensitivity(bool *bvar);
-void dialog_register_sensitivity(Widget w, bool *bvar1, bool bval1,
+void dialog_check_sensitivity(dctx_t dctx, bool *bvar);
+void dialog_register_sensitivity(dctx_t dctx, Widget w, bool *bvar1, bool bval1,
 	bool *bvar2, bool bval2, bool *bvar3, bool bval3);
 void dialog_flip_toggles(struct toggle_list *toggle_list, Widget w);
 void dialog_text_callback(Widget w, XtPointer client_data,
@@ -74,3 +65,10 @@ void PA_dialog_focus_xaction(Widget w, XEvent *event, String *parms,
 	Cardinal *num_parms);
 void PA_dialog_next_xaction(Widget w, XEvent *event, String *parms,
 	Cardinal *num_parms);
+
+typedef struct dstate *dstate_t;
+dstate_t save_dstate(dctx_t dctx);
+void restore_dstate(dstate_t dstate, dctx_t dctx);
+void free_dstate(dstate_t dstate);
+
+#endif /*]*/

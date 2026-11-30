@@ -319,17 +319,6 @@ xkybd_meta_mask(void)
 }
 
 /*
- * This is a no-op, but it is still needed so x3270 gets an X event when
- * the state of Shift, Alt or Meta changes.
- */
-void
-PA_Shift_xaction(Widget w _is_unused, XEvent *event _is_unused,
-	String *params _is_unused, Cardinal *num_params _is_unused)
-{
-    xaction_debug(PA_Shift_xaction, event, params, num_params);
-}
-
-/*
  * Called by the toolkit for any key without special actions.
  */
 void

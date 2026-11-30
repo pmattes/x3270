@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Copyright (c) 2022-2024 Paul Mattes.
+# Copyright (c) 2022-2026 Paul Mattes.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -36,10 +36,15 @@ import Common.Test.playback as playback
 class tls_server(playback.playback):
     '''TLS server'''
     clear_conn = None
-    def __init__(self, cert: str, key: str, cti: cti.cti, trace_file: str, port: int, ipv6=False):
+    def __init__(self, cert: str, key: str, cti: cti.cti, trace_file: str, port: int, ipv6=False,
+            ca_file: str = None, require_client_cert: bool = False):
         # Set up the TLS context.
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(cert, key)
+        if ca_file != None:
+            self.context.load_verify_locations(cafile=ca_file)
+        if require_client_cert:
+            self.context.verify_mode = ssl.CERT_REQUIRED
 
         # Do common initialization.
         playback.playback.__init__(self, cti, trace_file, port, ipv6)
@@ -55,9 +60,9 @@ class tls_server(playback.playback):
         '''Prohibit TLS 1.3'''
         self.context.maximum_version = ssl.TLSVersion.TLSv1_2
 
-    def wrap(self):
+    def wrap(self, timeout=5):
         '''Wrap an accepted connection'''
-        self.wait_accept()
+        self.wait_accept(timeout)
         self.clear_conn = self.conn
         self.clear_conn.settimeout(2)
         self.conn = self.context.wrap_socket(self.clear_conn, server_side=True)

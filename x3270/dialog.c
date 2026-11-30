@@ -41,11 +41,13 @@
 #include <X11/Xaw/Form.h>
 #include <X11/Shell.h>
 #include <X11/Xatom.h>
+#include <X11/IntrinsicP.h>
 #include <X11/Xaw/AsciiText.h>
 #include <X11/Xaw/TextSrc.h>
 #include <X11/Xaw/TextSink.h>
 #include <X11/Xaw/AsciiSrc.h>
 #include <X11/Xaw/AsciiSink.h>
+#include <assert.h>
 #include <errno.h>
 
 #include "appres.h"
@@ -66,6 +68,29 @@
 #include "xscreen.h"
 #include "xselect.h"
 
+/* Sensitivity record. */
+typedef struct sr {
+    struct sr *next;
+    Widget w;
+    bool *bvar1;
+    bool bval1;
+    bool *bvar2;
+    bool bval2;
+    bool *bvar3;
+    bool bval3;
+    bool is_value;
+    bool has_focus;
+} sr_t;
+
+/* Dialog context. */
+struct dctx {
+    struct dctx *next;		/* linkage */
+    Widget shell;		/* client shell */
+    sr_t *srp;			/* head of sr_t list */
+    sr_t *sr_last;		/* tail of sr_t list */
+    Widget focus_widget;	/* widget to give focus to */
+};
+
 /* Globals. */
 text_t t_numeric = T_NUMERIC;
 text_t t_hostfile = T_HOSTFILE;
@@ -76,10 +101,8 @@ bool s_true = true;
 bool s_false = false;
 
 /* Statics. */
-static sr_t **srp = NULL;
-static sr_t *sr_last = NULL;
-static Widget focus_widget = NULL;
-static void focus_next(sr_t *s);
+static dctx_t dctx_list = NULL;
+static void focus_next(dctx_t dctx, sr_t *s);
 
 #define NS 5
 static struct {
@@ -90,18 +113,63 @@ static struct {
 
 /* Support functions for dialogs. */
 
-/* Set one dialog (hack). */
-void
-dialog_set(sr_t **srs, Widget f)
+/**
+ * @brief Destroy the dialog context for a dialog.
+ *
+ * @param[in] w			Shell widget being destroyed
+ * @param[in,out] client_data	Head of sr_t list, cleared on return
+ * @param[in] call_data		Unused
+ */
+static void
+dialog_destroy_callback(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
 {
-    sr_t *s;
+    dctx_t *dctxp = (dctx_t *)client_data;
 
-    srp = srs;
-    for (s = *srp; s != NULL; s = s->next) {
-	sr_last = s;
+    if (*dctxp == NULL) {
+	return;
     }
 
-    focus_widget = f;
+    /* Free the sensitivity records. */
+    if ((*dctxp)->srp != NULL) {
+	sr_t *next = NULL;
+	for (sr_t *s = (*dctxp)->srp; s != NULL; s = next) {
+	    XtFree((XtPointer)s);
+	}
+    }
+
+    /* Take the dctx out of the list and free it. */
+    dctx_t prev = NULL;
+    for (dctx_t dctx = dctx_list; dctx != NULL; dctx = dctx->next) {
+	if (dctx == *dctxp) {
+	    if (prev != NULL) {
+		prev->next = dctx->next;
+	    } else {
+		dctx_list = dctx->next;
+	    }
+	    XtFree((XtPointer)dctx);
+	    *dctxp = NULL;
+	    break;
+	}
+    }
+}
+
+/**
+ * @brief Allocate dialog context.
+ *
+ * @param[in] shell	Widget to trigger cleanup when destroyed
+ * @param[in] focus	Subtree widget to receive keyboard focus
+ * @param[out] dctxp	Returned context
+ */
+void
+dialog_alloc(Widget shell, Widget focus, dctx_t *dctxp)
+{
+    *dctxp = (dctx_t)XtCalloc(1, sizeof(struct dctx));
+    (*dctxp)->shell = shell;
+    (*dctxp)->focus_widget = focus;
+    (*dctxp)->next = dctx_list;
+    dctx_list = *dctxp;
+
+    XtAddCallback(shell, XtNdestroyCallback, dialog_destroy_callback, dctxp);
 }
 
 /* Match one dimension of two widgets. */
@@ -129,8 +197,8 @@ dialog_apply_bitmap(Widget w, Pixmap p)
     Dimension d1;
 
     XtVaGetValues(w, XtNheight, &d1, NULL);
-    if (d1 < 10) {
-	XtVaSetValues(w, XtNheight, 10, NULL);
+    if (d1 < rescale(10)) {
+	XtVaSetValues(w, XtNheight, rescale(10), NULL);
     }
     XtVaSetValues(w, XtNleftBitmap, p, NULL);
 }
@@ -227,13 +295,14 @@ dialog_text_callback(Widget w, XtPointer client_data,
 
 /* Register widget sensitivity, based on zero to three bools. */
 void
-dialog_register_sensitivity(Widget w, bool *bvar1, bool bval1, bool *bvar2,
+dialog_register_sensitivity(dctx_t dctx, Widget w,
+	bool *bvar1, bool bval1, bool *bvar2,
 	bool bval2, bool *bvar3, bool bval3)
 {
     sr_t *s;
     bool f;
 
-    /* Allocate a structure. */
+    /* Allocate a record. */
     s = (sr_t *)XtMalloc(sizeof(sr_t));
     s->w = w;
     s->bvar1 = bvar1;
@@ -245,14 +314,14 @@ dialog_register_sensitivity(Widget w, bool *bvar1, bool bval1, bool *bvar2,
     s->is_value = !strcmp(XtName(w), "value");
     s->has_focus = false;
 
-    /* Link it onto the chain. */
+    /* Append it to the chain. */
     s->next = NULL;
-    if (sr_last != NULL) {
-	sr_last->next = s;
+    if (dctx->sr_last != NULL) {
+	dctx->sr_last->next = s;
     } else {
-	*srp = s;
+	dctx->srp = s;
     }
-    sr_last = s;
+    dctx->sr_last = s;
 
     /* Set up the initial widget sensitivity. */
     if (bvar1 == NULL) {
@@ -271,11 +340,11 @@ dialog_register_sensitivity(Widget w, bool *bvar1, bool bval1, bool *bvar2,
 
 /* Scan the list of registered widgets for a sensitivity change. */
 void
-dialog_check_sensitivity(bool *bvar)
+dialog_check_sensitivity(dctx_t dctx, bool *bvar)
 {
     sr_t *s;
 
-    for (s = *srp; s != NULL; s = s->next) {
+    for (s = dctx->srp; s != NULL; s = s->next) {
 	if (s->bvar1 == bvar || s->bvar2 == bvar || s->bvar3 == bvar) {
 	    bool f;
 
@@ -290,7 +359,7 @@ dialog_check_sensitivity(bool *bvar)
 
 	    /* If it is now insensitive, move the focus. */
 	    if (!f && s->is_value && s->has_focus) {
-		    focus_next(s);
+		focus_next(dctx, s);
 	    }
 	}
     }
@@ -298,7 +367,7 @@ dialog_check_sensitivity(bool *bvar)
 
 /* Move the input focus to the next sensitive value field. */
 static void
-focus_next(sr_t *s)
+focus_next(dctx_t dctx, sr_t *s)
 {
     sr_t *t;
     bool sen;
@@ -319,7 +388,7 @@ focus_next(sr_t *s)
 
     /* Wrap and search before. */
     if (t == NULL) {
-	for (t = *srp; t != s && t != NULL; t = t->next) {
+	for (t = dctx->srp; t != s && t != NULL; t = t->next) {
 	    if (t->is_value) {
 		XtVaGetValues(t->w, XtNsensitive, &sen, NULL);
 		if (sen) {
@@ -333,8 +402,8 @@ focus_next(sr_t *s)
     if (t != NULL && t != s) {
 	t->has_focus = true;
 	XawTextDisplayCaret(t->w, true);
-	if (focus_widget) {
-	    XtSetKeyboardFocus(focus_widget, t->w);
+	if (dctx->focus_widget) {
+	    XtSetKeyboardFocus(dctx->focus_widget, t->w);
 	}
     }
 }
@@ -473,16 +542,53 @@ PA_dialog_copy_xaction(Widget w, XEvent *event, String *parms,
     dialog_own_sels(w, event->xbutton.time, parms, num_parms, &block);
 }
 
+/**
+ * @brief Find the dctx for a given widget.
+ *
+ * @param[in] w	Widget
+ *
+ * @returns dctx or NULL
+ */
+static dctx_t
+find_dctx_for_widget(Widget w)
+{
+    /* Find the shell Widget. */
+    while (XtClass(w) != transientShellWidgetClass) {
+	w = XtParent(w);
+	if (w == NULL) {
+	    xs_warning("Can't find shell for widget");
+	    return NULL;
+	}
+    }
+
+    /* Find the dctx. */
+    dctx_t dctx;
+    for (dctx = dctx_list; dctx != NULL; dctx = dctx->next) {
+	if (dctx->shell == w) {
+	    break;
+	}
+    }
+    if (dctx == NULL) {
+	xs_warning("Can't find dctx for shell");
+    }
+
+    return dctx;
+}
+
 /* Proceed to the next input field. */
 void
 PA_dialog_next_xaction(Widget w, XEvent *event _is_unused,
 	String *parms _is_unused, Cardinal *num_parms _is_unused)
 {
-    sr_t *s;
+    dctx_t dctx = find_dctx_for_widget(w);
+    if (dctx == NULL) {
+	return;
+    }
 
-    for (s = *srp; s != NULL; s = s->next) {
+    /* Go to the next widget. */
+    for (sr_t *s = dctx->srp; s != NULL; s = s->next) {
 	if (s->w == w) {
-	    focus_next(s);
+	    focus_next(dctx, s);
 	    return;
 	}
     }
@@ -493,10 +599,15 @@ void
 PA_dialog_focus_xaction(Widget w, XEvent *event _is_unused,
 	String *parms _is_unused, Cardinal *num_parms _is_unused)
 {
+    dctx_t dctx = find_dctx_for_widget(w);
+    if (dctx == NULL) {
+	return;
+    }
+
     sr_t *s;
 
     /* Remove the focus from the widget that has it now. */
-    for (s = *srp; s != NULL; s = s->next) {
+    for (s = dctx->srp; s != NULL; s = s->next) {
 	if (s->has_focus) {
 	    if (s->w == w) {
 		return;
@@ -508,7 +619,7 @@ PA_dialog_focus_xaction(Widget w, XEvent *event _is_unused,
     }
 
     /* Find this object. */
-    for (s = *srp; s != NULL; s = s->next) {
+    for (s = dctx->srp; s != NULL; s = s->next) {
 	if (s->w == w) {
 	    break;
 	}
@@ -520,7 +631,139 @@ PA_dialog_focus_xaction(Widget w, XEvent *event _is_unused,
     /* Give it the focus. */
     s->has_focus = true;
     XawTextDisplayCaret(w, True);
-    if (focus_widget) {
-	XtSetKeyboardFocus(focus_widget, w);
+    if (dctx->focus_widget) {
+	XtSetKeyboardFocus(dctx->focus_widget, w);
     }
+}
+
+/* Save/Restore. */
+
+/* Change record for one widget. */
+typedef struct {
+    char *text;
+    XawTextPosition insertion_point;
+    bool has_focus;
+} change_t;
+
+/* Saved state. */
+struct dstate {
+    Cardinal num_children;
+    change_t changes[];
+};
+
+/**
+ * @brief Save the state of a dialog.
+ *
+ * @param[in] dctx	Dialog context
+ *
+ * @returns save/restore state.
+ */
+dstate_t
+save_dstate(dctx_t dctx)
+{
+    if (dctx->focus_widget == NULL) {
+	return NULL;
+    }
+
+    CompositeWidget cw = (CompositeWidget)dctx->focus_widget;
+    dstate_t ret = (dstate_t)XtCalloc(1, sizeof(struct dstate) + (cw->composite.num_children * sizeof(change_t)));
+    ret->num_children = cw->composite.num_children;
+    change_t *first_value = NULL;
+    bool found_focus = false;
+    for (Cardinal i = 0; i < cw->composite.num_children; i++) {
+        Widget child = cw->composite.children[i];
+	change_t *change = &ret->changes[i];
+
+	for (sr_t *s = dctx->srp; s != NULL; s = s->next) {
+	    if (s->w == child) {
+		if (s->is_value) {
+		    if (first_value == NULL) {
+			first_value = change;
+		    }
+
+		    String text = NULL;
+		    XtVaGetValues(child, XtNstring, &text, NULL);
+		    if (text != NULL) {
+			change->text = XtNewString(text);
+		    } else {
+			change->text = XtNewString("");
+		    }
+		    change->insertion_point = XawTextGetInsertionPoint(child);
+		}
+		if ((change->has_focus = s->has_focus)) {
+		    found_focus = true;
+		}
+		break;
+	    }
+	}
+    }
+
+    /* If none of the values appear to have focus, set the first one. */
+    if (first_value != NULL && !found_focus) {
+	first_value->has_focus = true;
+    }
+
+    return ret;
+}
+
+/**
+ * @brief Restore the state of a dialog.
+ *
+ * @param[in] dstate	Save/restore state
+ * @param[in] dctx	Dialog context
+ */
+void
+restore_dstate(dstate_t dstate, dctx_t dctx)
+{
+    if (dstate == NULL) {
+	return;
+    }
+
+    /*
+     * Paint the saved state onto the new widgets, which should be in the same
+     * order as they were in the old widget.
+     */
+    CompositeWidget cw = (CompositeWidget)dctx->focus_widget;
+    assert(dstate->num_children == cw->composite.num_children);
+    for (Cardinal i = 0; i < cw->composite.num_children; i++) {
+        Widget child = cw->composite.children[i];
+	change_t *change = &dstate->changes[i];
+
+	if (change->text != NULL) {
+	    XtVaSetValues(child, XtNstring, change->text, NULL);
+	    XawTextSetInsertionPoint(child, change->insertion_point);
+	}
+	if (change->has_focus) {
+	    for (sr_t *s = dctx->srp; s != NULL; s = s->next) {
+		if (s->has_focus && s->w != child) {
+		    XawTextDisplayCaret(s->w, False);
+		    s->has_focus = false;
+		}
+		if (s->w == child) {
+		    s->has_focus = True;
+		}
+	    }
+	    XawTextDisplayCaret(child, True);
+	    XtSetKeyboardFocus(dctx->focus_widget, child);
+	}
+    }
+}
+
+/**
+ * @brief Free dialog state.
+ *
+ * @param[in] dstate	Save/restore state
+ */
+void
+free_dstate(dstate_t dstate)
+{
+    /* Free the text strings. */
+    for (Cardinal i = 0; i < dstate->num_children; i++) {
+	if (dstate->changes[i].text != NULL) {
+	    XtFree(dstate->changes[i].text);
+	}
+    }
+
+    /* Free the rest of the state. */
+    XtFree((XtPointer)dstate);
 }

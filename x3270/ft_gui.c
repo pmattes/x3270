@@ -63,16 +63,17 @@
 #include "xft_gui.h"
 #include "xmenubar.h"
 #include "xpopups.h"
+#include "xscreen.h"
 
 #include "ft_gui.h"
 
 /* Macros. */
-#define FILE_WIDTH	300	/* width of file name widgets */
-#define MARGIN		3	/* distance from margins to widgets */
-#define CLOSE_VGAP	0	/* distance between paired toggles */
-#define FAR_VGAP	10	/* distance between single toggles and groups */
-#define BUTTON_GAP	5	/* horizontal distance between buttons */
-#define COLUMN_GAP	40	/* distance between columns */
+#define FILE_WIDTH	rescale(300)	/* width of file name widgets */
+#define MARGIN		rescale(3)	/* distance from margins to widgets */
+#define CLOSE_VGAP	0		/* distance between paired toggles */
+#define FAR_VGAP	rescale(10)	/* distance between single toggles and groups */
+#define BUTTON_GAP	rescale(5)	/* horizontal distance between buttons */
+#define COLUMN_GAP	rescale(40)	/* distance between columns */
 
 /* Globals. */
 
@@ -113,7 +114,7 @@ static units_t u_tracks = TRACKS;
 static units_t u_cylinders = CYLINDERS;
 static units_t u_avblock = AVBLOCK;
 
-static sr_t *ft_sr = NULL;
+static dctx_t ft_dctx = NULL;
 
 static Widget progress_shell, from_file, to_file;
 static Widget ft_status, waiting, aborting;
@@ -123,37 +124,41 @@ static Widget overwrite_shell;
 
 static ft_conf_t xftc;
 static bool xftc_initted = false;
+static size_t ft_len;
+static bool ft_status_mapped = false;
+
+static bool ft_shell_popped_up = false;
+static bool progress_shell_popped_up = false;
+static bool overwrite_shell_popped_up = false;
+static bool overwrite_moving = false;
 
 static void ft_cancel(Widget w, XtPointer client_data, XtPointer call_data);
-static void ft_popup_callback(Widget w, XtPointer client_data,
-    XtPointer call_data);
+static void ft_popup_callback(Widget w, XtPointer client_data, XtPointer call_data);
+static void ft_popdown_callback(Widget w, XtPointer client_data, XtPointer call_data);
+static void ft_destroy_callback(Widget w, XtPointer client_data, XtPointer call_data);
 static void ft_popup_init(void);
 static bool ft_start(void);
-static void ft_start_callback(Widget w, XtPointer call_parms,
-    XtPointer call_data);
-static void overwrite_cancel_callback(Widget w, XtPointer client_data,
-    XtPointer call_data);
-static void overwrite_okay_callback(Widget w, XtPointer client_data,
-    XtPointer call_data);
-static void overwrite_popdown(Widget w, XtPointer client_data,
-    XtPointer call_data);
+static void ft_start_callback(Widget w, XtPointer call_parms, XtPointer call_data);
+static void overwrite_cancel_callback(Widget w, XtPointer client_data, XtPointer call_data);
+static void overwrite_okay_callback(Widget w, XtPointer client_data, XtPointer call_data);
+static void overwrite_popup(Widget w, XtPointer client_data, XtPointer call_data);
+static void overwrite_popdown(Widget w, XtPointer client_data, XtPointer call_data);
+static void overwrite_destroy(Widget w, XtPointer client_data, XtPointer call_data);
 static void overwrite_popup_init(const char *path);
 static void popup_overwrite(const char *path);
 static void popup_progress(void);
-static void progress_cancel_callback(Widget w, XtPointer client_data,
-    XtPointer call_data);
-static void progress_popup_callback(Widget w, XtPointer client_data,
-    XtPointer call_data);
+static void progress_cancel_callback(Widget w, XtPointer client_data, XtPointer call_data);
+static void progress_popup_callback(Widget w, XtPointer client_data, XtPointer call_data);
+static void progress_popdown_callback(Widget w, XtPointer client_data, XtPointer call_data);
+static void progress_destroy_callback(Widget w, XtPointer client_data, XtPointer call_data);
 static void progress_popup_init(void);
 static void recfm_callback(Widget w, XtPointer user_data, XtPointer call_data);
 static void toggle_append(Widget w, XtPointer client_data, XtPointer call_data);
 static void toggle_ascii(Widget w, XtPointer client_data, XtPointer call_data);
 static void toggle_cr(Widget w, XtPointer client_data, XtPointer call_data);
 static void toggle_remap(Widget w, XtPointer client_data, XtPointer call_data);
-static void toggle_receive(Widget w, XtPointer client_data,
-    XtPointer call_data);
-static void toggle_host_type(Widget w, XtPointer client_data,
-    XtPointer call_data);
+static void toggle_receive(Widget w, XtPointer client_data, XtPointer call_data);
+static void toggle_host_type(Widget w, XtPointer client_data, XtPointer call_data);
 static void units_callback(Widget w, XtPointer user_data, XtPointer call_data);
 
 /* "File Transfer" dialog. */
@@ -171,14 +176,83 @@ ft_gui_popup_ft(void)
     }
 
     /* Pop it up. */
-    dialog_set(&ft_sr, ft_dialog);
     popup_popup(ft_shell, XtGrabNone);
+}
+
+/**
+ * @brief Change notification for window rescale. Rescale the file pop-ups.
+ *
+ * @param[in] value	Unused
+ */
+void
+ft_scale_changed(bool value _is_unused)
+{
+    /* The main FT window does not move when it scales. */
+    if (ft_shell != NULL) {
+	dstate_t dstate = 0;
+	Position x = 0, y = 0;
+	bool ft_shell_was_popped_up = ft_shell_popped_up;
+	if (ft_shell_was_popped_up) {
+	    dstate = save_dstate(ft_dctx);
+	    XtVaGetValues(ft_shell, XtNx, &x, XtNy, &y, NULL);
+	}
+	XtDestroyWidget(ft_shell);
+	if (ft_shell_was_popped_up) {
+	    ft_gui_popup_ft();
+	    restore_dstate(dstate, ft_dctx);
+	    free_dstate(dstate);
+	    XtVaSetValues(ft_shell, XtNx, x, XtNy, y, NULL);
+	}
+    }
+
+    /* The progress and overwrite shells do move. */
+    if (progress_shell != NULL) {
+	bool progress_shell_was_popped_up = progress_shell_popped_up;
+	bool status_was_mapped = ft_status_mapped;
+	XtDestroyWidget(progress_shell);
+	if (progress_shell_was_popped_up) {
+	    popup_progress();
+	    if (status_was_mapped) {
+		ft_gui_update_length(ft_len);
+	    }
+	}
+    }
+
+    if (overwrite_shell != NULL) {
+	bool overwrite_shell_was_popped_up = overwrite_shell_popped_up;
+	XtDestroyWidget(overwrite_shell);
+	if (overwrite_shell_was_popped_up) {
+	    popup_overwrite(ft_resolve_dir(&xftc));
+	}
+    }
+}
+
+/**
+ * @brief The main window is moving.
+ *
+ * @param[in] value     Unused
+ */
+static void
+ft_moving(bool value _is_unused)
+{
+    /* We only move the progress and overwrite shells. */
+    if (progress_shell != NULL && progress_shell_popped_up) {
+	XtPopdown(progress_shell);
+	popup_popup(progress_shell, XtGrabExclusive);
+    }
+    if (overwrite_shell != NULL && overwrite_shell_popped_up) {
+	overwrite_moving = true;
+	XtPopdown(overwrite_shell);
+	overwrite_moving = false;
+	popup_popup(overwrite_shell, XtGrabExclusive);
+    }
 }
 
 /* Initialize the transfer pop-up. */
 static void
 ft_popup_init(void)
 {
+    static bool xftc_schange_registered = false;
     Widget w;
     Widget cancel_button;
     Widget local_label, host_label;
@@ -199,26 +273,36 @@ ft_popup_init(void)
 	xftc.is_action = false;
 	xftc_initted = true;
     }
+    
+    /* Register for scale changes. */
+    if (!xftc_schange_registered) {
+	register_schange(ST_RESCALE, ft_scale_changed);
+	register_schange(ST_MOVING, ft_moving);
+	xftc_schange_registered = true;
+    }
 
     recfm_default = (xftc.recfm == DEFAULT_RECFM);
     units_default = (xftc.units == DEFAULT_UNITS);
     units_avblock = (xftc.units == AVBLOCK);
 
-    /* Prep the dialog functions. */
-    dialog_set(&ft_sr, ft_dialog);
-
     /* Create the menu shell. */
     ft_shell = XtVaCreatePopupShell(
 	    "ftPopup", transientShellWidgetClass, toplevel,
+	    XtNtransientFor, toplevel,
 	    NULL);
     XtAddCallback(ft_shell, XtNpopupCallback, place_popup, (XtPointer)CenterP);
     XtAddCallback(ft_shell, XtNpopupCallback, ft_popup_callback, NULL);
-    XtOverrideTranslations(ft_shell, common_translations(true));
+    XtAddCallback(ft_shell, XtNpopdownCallback, ft_popdown_callback, NULL);
+    XtAddCallback(ft_shell, XtNdestroyCallback, ft_destroy_callback, NULL);
+    XtOverrideTranslations(ft_shell, common_translations());
 
     /* Create the form within the shell. */
     ft_dialog = XtVaCreateManagedWidget(
 	    ObjDialog, formWidgetClass, ft_shell,
 	    NULL);
+
+    /* Prep the dialog functions. */
+    dialog_alloc(ft_shell, ft_dialog, &ft_dctx);
 
     /* Create the file name widgets. */
     local_label = XtVaCreateManagedWidget(
@@ -247,7 +331,7 @@ ft_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_unixfile);
     }
-    dialog_register_sensitivity(local_file,
+    dialog_register_sensitivity(ft_dctx, local_file,
 	    NULL, false,
 	    NULL, false,
 	    NULL, false);
@@ -282,7 +366,7 @@ ft_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_hostfile);
     }
-    dialog_register_sensitivity(host_file,
+    dialog_register_sensitivity(ft_dctx, host_file,
 	    NULL, false,
 	    NULL, false,
 	    NULL, false);
@@ -363,7 +447,7 @@ ft_popup_init(void)
 	    XtNhorizDistance, MARGIN,
 	    XtNborderWidth, 0,
 	    NULL);
-    dialog_register_sensitivity(recfm_label,
+    dialog_register_sensitivity(ft_dctx, recfm_label,
 	    &xftc.receive_flag, false,
 	    &host_is_tso_or_vm, true,
 	    NULL, false);
@@ -379,7 +463,7 @@ ft_popup_init(void)
 	    (xftc.recfm == DEFAULT_RECFM)? diamond: no_diamond);
     XtAddCallback(recfm_options[0], XtNcallback, recfm_callback,
 	    (XtPointer)&r_default_recfm);
-    dialog_register_sensitivity(recfm_options[0],
+    dialog_register_sensitivity(ft_dctx, recfm_options[0],
 	    &xftc.receive_flag, false,
 	    &host_is_tso_or_vm, true,
 	    NULL, false);
@@ -395,7 +479,7 @@ ft_popup_init(void)
 	    (xftc.recfm == RECFM_FIXED)? diamond: no_diamond);
     XtAddCallback(recfm_options[1], XtNcallback, recfm_callback,
 	    (XtPointer)&r_fixed);
-    dialog_register_sensitivity(recfm_options[1],
+    dialog_register_sensitivity(ft_dctx, recfm_options[1],
 	    &xftc.receive_flag, false,
 	    &host_is_tso_or_vm, true,
 	    NULL, false);
@@ -411,7 +495,7 @@ ft_popup_init(void)
 	    (xftc.recfm == RECFM_VARIABLE)? diamond: no_diamond);
     XtAddCallback(recfm_options[2], XtNcallback, recfm_callback,
 	    (XtPointer)&r_variable);
-    dialog_register_sensitivity(recfm_options[2],
+    dialog_register_sensitivity(ft_dctx, recfm_options[2],
 	    &xftc.receive_flag, false,
 	    &host_is_tso_or_vm, true,
 	    NULL, false);
@@ -427,7 +511,7 @@ ft_popup_init(void)
 	    (xftc.recfm == RECFM_UNDEFINED)? diamond: no_diamond);
     XtAddCallback(recfm_options[3], XtNcallback, recfm_callback,
 	    (XtPointer)&r_undefined);
-    dialog_register_sensitivity(recfm_options[3],
+    dialog_register_sensitivity(ft_dctx, recfm_options[3],
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    NULL, false);
@@ -439,7 +523,7 @@ ft_popup_init(void)
 	    XtNhorizDistance, MARGIN,
 	    XtNborderWidth, 0,
 	    NULL);
-    dialog_register_sensitivity(lrecl_label,
+    dialog_register_sensitivity(ft_dctx, lrecl_label,
 	    &xftc.receive_flag, false,
 	    &recfm_default, false,
 	    &host_is_tso_or_vm, true);
@@ -467,7 +551,7 @@ ft_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_numeric);
     }
-    dialog_register_sensitivity(lrecl_widget,
+    dialog_register_sensitivity(ft_dctx, lrecl_widget,
 	    &xftc.receive_flag, false,
 	    &recfm_default, false,
 	    &host_is_tso_or_vm, true);
@@ -480,7 +564,7 @@ ft_popup_init(void)
 	    XtNborderWidth, 0,
 	    NULL);
     dialog_match_dimension(blksize_label, lrecl_label, XtNwidth);
-    dialog_register_sensitivity(blksize_label,
+    dialog_register_sensitivity(ft_dctx, blksize_label,
 	    &xftc.receive_flag, false,
 	    &recfm_default, false,
 	    &host_is_tso, true);
@@ -508,7 +592,7 @@ ft_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_numeric);
     }
-    dialog_register_sensitivity(blksize_widget,
+    dialog_register_sensitivity(ft_dctx, blksize_widget,
 	    &xftc.receive_flag, false,
 	    &recfm_default, false,
 	    &host_is_tso, true);
@@ -568,7 +652,7 @@ ft_popup_init(void)
     dialog_apply_bitmap(cr_widget,
 	    xftc.ascii_flag && xftc.cr_flag? dot: no_dot);
     XtAddCallback(cr_widget, XtNcallback, toggle_cr, 0);
-    dialog_register_sensitivity(cr_widget,
+    dialog_register_sensitivity(ft_dctx, cr_widget,
 	    &xftc.ascii_flag, true,
 	    NULL, false,
 	    NULL, false);
@@ -585,7 +669,7 @@ ft_popup_init(void)
     dialog_apply_bitmap(remap_widget,
 	    xftc.ascii_flag && xftc.remap_flag? dot: no_dot);
     XtAddCallback(remap_widget, XtNcallback, toggle_remap, NULL);
-    dialog_register_sensitivity(remap_widget,
+    dialog_register_sensitivity(ft_dctx, remap_widget,
 	    &xftc.ascii_flag, true,
 	    NULL, false,
 	    NULL, false);
@@ -599,7 +683,7 @@ ft_popup_init(void)
 	    XtNhorizDistance, COLUMN_GAP,
 	    XtNborderWidth, 0,
 	    NULL);
-    dialog_register_sensitivity(units_label,
+    dialog_register_sensitivity(ft_dctx, units_label,
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    NULL, false);
@@ -616,7 +700,7 @@ ft_popup_init(void)
 	    (xftc.units == DEFAULT_UNITS)? diamond: no_diamond);
     XtAddCallback(units_options[0], XtNcallback,
 	    units_callback, (XtPointer)&u_default_units);
-    dialog_register_sensitivity(units_options[0],
+    dialog_register_sensitivity(ft_dctx, units_options[0],
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    NULL, false);
@@ -633,7 +717,7 @@ ft_popup_init(void)
 	    (xftc.units == TRACKS)? diamond: no_diamond);
     XtAddCallback(units_options[1], XtNcallback,
 	    units_callback, (XtPointer)&u_tracks);
-    dialog_register_sensitivity(units_options[1],
+    dialog_register_sensitivity(ft_dctx, units_options[1],
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    NULL, false);
@@ -650,7 +734,7 @@ ft_popup_init(void)
 	    (xftc.units == CYLINDERS)? diamond: no_diamond);
     XtAddCallback(units_options[2], XtNcallback,
 	    units_callback, (XtPointer)&u_cylinders);
-    dialog_register_sensitivity(units_options[2],
+    dialog_register_sensitivity(ft_dctx, units_options[2],
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    NULL, false);
@@ -667,7 +751,7 @@ ft_popup_init(void)
 	    (xftc.units == AVBLOCK)? diamond: no_diamond);
     XtAddCallback(units_options[3], XtNcallback,
 	    units_callback, (XtPointer)&u_avblock);
-    dialog_register_sensitivity(units_options[3],
+    dialog_register_sensitivity(ft_dctx, units_options[3],
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    NULL, false);
@@ -680,7 +764,7 @@ ft_popup_init(void)
 	    XtNhorizDistance, COLUMN_GAP,
 	    XtNborderWidth, 0,
 	    NULL);
-    dialog_register_sensitivity(primspace_label,
+    dialog_register_sensitivity(ft_dctx, primspace_label,
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    &units_default, false);
@@ -708,7 +792,7 @@ ft_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_numeric);
     }
-    dialog_register_sensitivity(primspace_widget,
+    dialog_register_sensitivity(ft_dctx, primspace_widget,
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    &units_default, false);
@@ -722,7 +806,7 @@ ft_popup_init(void)
 	    XtNborderWidth, 0,
 	    NULL);
     dialog_match_dimension(primspace_label, secspace_label, XtNwidth);
-    dialog_register_sensitivity(secspace_label,
+    dialog_register_sensitivity(ft_dctx, secspace_label,
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    &units_default, false);
@@ -750,7 +834,7 @@ ft_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_numeric);
     }
-    dialog_register_sensitivity(secspace_widget,
+    dialog_register_sensitivity(ft_dctx, secspace_widget,
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    &units_default, false);
@@ -764,7 +848,7 @@ ft_popup_init(void)
 	    XtNborderWidth, 0,
 	    NULL);
     dialog_match_dimension(secspace_label, avblock_size_label, XtNwidth);
-    dialog_register_sensitivity(avblock_size_label,
+    dialog_register_sensitivity(ft_dctx, avblock_size_label,
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    &units_avblock, true);
@@ -792,7 +876,7 @@ ft_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_numeric);
     }
-    dialog_register_sensitivity(avblock_size_widget,
+    dialog_register_sensitivity(ft_dctx, avblock_size_widget,
 	    &xftc.receive_flag, false,
 	    &host_is_tso, true,
 	    &units_avblock, true);
@@ -823,7 +907,7 @@ ft_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_numeric);
     }
-    dialog_register_sensitivity(buffersize_widget,
+    dialog_register_sensitivity(ft_dctx, buffersize_widget,
 	    NULL, false,
 	    NULL, false,
 	    NULL, false);
@@ -858,7 +942,7 @@ ft_popup_init(void)
 	XtAddCallback(w, XtNcallback, dialog_text_callback,
 		(XtPointer)&t_hostfile);
     }
-    dialog_register_sensitivity(other_options_widget,
+    dialog_register_sensitivity(ft_dctx, other_options_widget,
 	    NULL, false,
 	    NULL, false,
 	    NULL, false);
@@ -898,6 +982,25 @@ ft_popup_callback(Widget w _is_unused, XtPointer client_data _is_unused,
 
     /* Disallow overwrites. */
     xftc.allow_overwrite = false;
+
+    ft_shell_popped_up = true;
+}
+
+/* Transfer pop-up popping down. */
+static void
+ft_popdown_callback(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
+    ft_shell_popped_up = false;
+}
+
+/* Transfer pop-up destroyed. */
+static void
+ft_destroy_callback(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
+    ft_shell = NULL;
+    ft_shell_popped_up = false;
 }
 
 /* Cancel button pushed. */
@@ -914,7 +1017,7 @@ recfm_callback(Widget w, XtPointer user_data, XtPointer call_data _is_unused)
 {
     xftc.recfm = *(recfm_t *)user_data;
     recfm_default = (xftc.recfm == DEFAULT_RECFM);
-    dialog_check_sensitivity(&recfm_default);
+    dialog_check_sensitivity(ft_dctx, &recfm_default);
     dialog_flip_toggles(&recfm_toggles, w);
 }
 
@@ -925,8 +1028,8 @@ units_callback(Widget w, XtPointer user_data, XtPointer call_data _is_unused)
     xftc.units = *(units_t *)user_data;
     units_default = (xftc.units == DEFAULT_UNITS);
     units_avblock = (xftc.units == AVBLOCK);
-    dialog_check_sensitivity(&units_default);
-    dialog_check_sensitivity(&units_avblock);
+    dialog_check_sensitivity(ft_dctx, &units_default);
+    dialog_check_sensitivity(ft_dctx, &units_avblock);
     dialog_flip_toggles(&units_toggles, w);
 }
 
@@ -951,11 +1054,9 @@ toggle_receive(Widget w _is_unused, XtPointer client_data,
     xftc.receive_flag = *(bool *)client_data;
 
     /* Change the widget states. */
-    dialog_mark_toggle(receive_toggle, xftc.receive_flag? diamond:
-								no_diamond);
-    dialog_mark_toggle(send_toggle, xftc.receive_flag? no_diamond:
-							     diamond);
-    dialog_check_sensitivity(&xftc.receive_flag);
+    dialog_mark_toggle(receive_toggle, xftc.receive_flag? diamond: no_diamond);
+    dialog_mark_toggle(send_toggle, xftc.receive_flag? no_diamond: diamond);
+    dialog_check_sensitivity(ft_dctx, &xftc.receive_flag);
 }
 
 /* Ascii/binary options. */
@@ -975,7 +1076,7 @@ toggle_ascii(Widget w _is_unused, XtPointer client_data,
     xftc.remap_flag = xftc.ascii_flag;
     dialog_mark_toggle(cr_widget, xftc.cr_flag? dot: no_dot);
     dialog_mark_toggle(remap_widget, xftc.remap_flag? dot: no_dot);
-    dialog_check_sensitivity(&xftc.ascii_flag);
+    dialog_check_sensitivity(ft_dctx, &xftc.ascii_flag);
 }
 
 /* CR option. */
@@ -1031,8 +1132,8 @@ set_host_type_booleans(void)
 	host_is_tso_or_vm = false;
     }
 
-    dialog_check_sensitivity(&host_is_tso);
-    dialog_check_sensitivity(&host_is_tso_or_vm);
+    dialog_check_sensitivity(ft_dctx, &host_is_tso);
+    dialog_check_sensitivity(ft_dctx, &host_is_tso_or_vm);
 }
 
 /* TSO/VM/CICS option. */
@@ -1133,13 +1234,16 @@ ft_start(void)
     XtVaSetValues(buffersize_widget, XtNstring, txAsprintf("%d", size), NULL);
 
     /* Get the host file from its widget */
-    XtVaGetValues(host_file, XtNstring, &xftc.host_filename, NULL);
+    String s;
+    XtVaGetValues(host_file, XtNstring, &s, NULL);
+    Replace(xftc.host_filename, NewString(s));
     if (!*xftc.host_filename) {
 	return false;
     }
 
     /* Get the local file from its widget */
-    XtVaGetValues(local_file, XtNstring,  &xftc.local_filename, NULL);
+    XtVaGetValues(local_file, XtNstring, &s, NULL);
+    Replace(xftc.local_filename, NewString(s));
     if (!*xftc.local_filename) {
 	return false;
     }
@@ -1162,7 +1266,8 @@ ft_start(void)
     }
 
     /* Fetch the other options. */
-    XtVaGetValues(other_options_widget, XtNstring,  &xftc.other_options, NULL);
+    XtVaGetValues(other_options_widget, XtNstring, &s, NULL);
+    Replace(xftc.other_options, NewString(s));
 
     /* Prompt for local file overwrite. */
     path = ft_resolve_dir(&xftc);
@@ -1199,7 +1304,7 @@ popup_progress(void)
     }
 
     /* Pop it up. */
-    popup_popup(progress_shell, XtGrabNone);
+    popup_popup(progress_shell, XtGrabExclusive);
 }
 
 /* Initialize the "in progress" pop-up. */
@@ -1211,12 +1316,14 @@ progress_popup_init(void)
     /* Create the shell. */
     progress_shell = XtVaCreatePopupShell(
 	    "ftProgressPopup", transientShellWidgetClass, toplevel,
+	    XtNtransientFor, toplevel,
 	    NULL);
-    XtAddCallback(progress_shell, XtNpopupCallback, place_popup,
-	    (XtPointer)CenterP);
     XtAddCallback(progress_shell, XtNpopupCallback,
 	    progress_popup_callback, NULL);
-    XtOverrideTranslations(progress_shell, common_translations(false));
+    XtAddCallback(progress_shell, XtNpopdownCallback,
+	    progress_popdown_callback, NULL);
+    XtAddCallback(progress_shell, XtNdestroyCallback,
+	    progress_destroy_callback, NULL);
 
     /* Create a form structure to contain the other stuff */
     progress_pop = XtVaCreateManagedWidget(
@@ -1305,6 +1412,8 @@ static void
 progress_popup_callback(Widget w _is_unused, XtPointer client_data _is_unused,
 	XtPointer call_data _is_unused)
 {
+    progress_shell_popped_up = true;
+
     XtVaSetValues(from_file, XtNlabel,
 	    xftc.receive_flag? xftc.host_filename: fts.resolved_local_filename,
 	    NULL);
@@ -1314,24 +1423,44 @@ progress_popup_callback(Widget w _is_unused, XtPointer client_data _is_unused,
 
     switch (ft_state) {
     case FT_AWAIT_ACK:
-	XtUnmapWidget(ft_status);
-	XtUnmapWidget(aborting);
-	XtMapWidget(waiting);
+	XtSetMappedWhenManaged(ft_status, False);
+	ft_status_mapped = false;
+	XtSetMappedWhenManaged(aborting, False);
+	XtSetMappedWhenManaged(waiting, True);
 	break;
     case FT_RUNNING:
-	XtUnmapWidget(waiting);
-	XtUnmapWidget(aborting);
-	XtMapWidget(ft_status);
+	XtSetMappedWhenManaged(waiting, False);
+	XtSetMappedWhenManaged(aborting, False);
+	XtSetMappedWhenManaged(ft_status, True);
+	ft_status_mapped = true;
 	break;
     case FT_ABORT_WAIT:
     case FT_ABORT_SENT:
-	XtUnmapWidget(waiting);
-	XtUnmapWidget(ft_status);
-	XtMapWidget(aborting);
+	XtSetMappedWhenManaged(waiting, False);
+	XtSetMappedWhenManaged(ft_status, False);
+	ft_status_mapped = false;
+	XtSetMappedWhenManaged(aborting, True);
 	break;
     default:
 	break;
     }
+}
+
+/* In-progress pop-up popped down. */
+static void
+progress_popdown_callback(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
+    progress_shell_popped_up = false;
+}
+
+/* In-progress pop-up destroyed. */
+static void
+progress_destroy_callback(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
+    progress_shell = NULL;
+    progress_shell_popped_up = false;
 }
 
 /* In-progress "cancel" button. */
@@ -1341,9 +1470,10 @@ progress_cancel_callback(Widget w _is_unused, XtPointer client_data _is_unused,
 {
     if (ft_do_cancel()) {
 	/* Waiting for the host to acknowledge our cancellation. */
-	XtUnmapWidget(waiting);
-	XtUnmapWidget(ft_status);
-	XtMapWidget(aborting);
+	XtSetMappedWhenManaged(waiting, False);
+	XtSetMappedWhenManaged(ft_status, False);
+	ft_status_mapped = false;
+	XtSetMappedWhenManaged(aborting, True);
     }
 }
 
@@ -1373,12 +1503,12 @@ overwrite_popup_init(const char *path)
     /* Create the shell. */
     overwrite_shell = XtVaCreatePopupShell(
 	    "ftOverwritePopup", transientShellWidgetClass, toplevel,
+	    XtNtransientFor, toplevel,
 	    NULL);
-    XtAddCallback(overwrite_shell, XtNpopupCallback, place_popup,
-	    (XtPointer)CenterP);
-    XtAddCallback(overwrite_shell, XtNpopdownCallback, overwrite_popdown,
-	    NULL);
-    XtOverrideTranslations(overwrite_shell, common_translations(true));
+    XtAddCallback(overwrite_shell, XtNpopupCallback, overwrite_popup, (XtPointer)CenterP);
+    XtAddCallback(overwrite_shell, XtNpopdownCallback, overwrite_popdown, NULL);
+    XtAddCallback(overwrite_shell, XtNdestroyCallback, overwrite_destroy, NULL);
+    XtOverrideTranslations(overwrite_shell, common_translations());
 
     /* Create a form structure to contain the other stuff */
     overwrite_pop = XtVaCreateManagedWidget(
@@ -1447,13 +1577,33 @@ overwrite_cancel_callback(Widget w _is_unused, XtPointer client_data _is_unused,
     XtPopdown(overwrite_shell);
 }
 
+/* Overwrite pop-up popped up. */
+static void
+overwrite_popup(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
+    overwrite_shell_popped_up = true;
+}
+
 /* Overwrite pop-up popped down. */
 static void
 overwrite_popdown(Widget w _is_unused, XtPointer client_data _is_unused,
 	XtPointer call_data _is_unused)
 {
-    XtDestroyWidget(overwrite_shell);
+    if (overwrite_moving) {
+	overwrite_shell_popped_up = false;
+    } else {
+	XtDestroyWidget(overwrite_shell);
+    }
+}
+
+/* Overwrite pop-up destroyed. */
+static void
+overwrite_destroy(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
     overwrite_shell = NULL;
+    overwrite_shell_popped_up = false;
 }
 
 /* Entry points called from the common FT logic. */
@@ -1462,7 +1612,9 @@ overwrite_popdown(Widget w _is_unused, XtPointer client_data _is_unused,
 void
 ft_gui_progress_popdown(void)
 {
-    XtPopdown(progress_shell);
+    if (progress_shell != NULL) {
+	XtPopdown(progress_shell);
+    }
 }
 
 /* Massage a file transfer error message so it will fit in the pop-up. */
@@ -1504,35 +1656,52 @@ ft_gui_complete_popup(const char *msg, bool is_error)
 void
 ft_gui_update_length(size_t length)
 {
-    char *s;
+    if (progress_shell == NULL) {
+	popup_progress();
+    }
 
-    s = Asprintf(status_string, (unsigned long)length);
+    char *s = Asprintf(status_string, (unsigned long)length);
     XtVaSetValues(ft_status, XtNlabel, s, NULL);
     XtFree(s);
+    ft_len = length;
 }
 
-/* Replace the 'waiting' pop-up with the 'in-progress' pop-up. */
+/* Replace the 'waiting' message with the 'in-progress' message. */
 void
 ft_gui_running(size_t length)
 {
-    XtUnmapWidget(waiting);
+    if (progress_shell == NULL) {
+	popup_progress();
+    }
+
+    XtSetMappedWhenManaged(waiting, False);
     ft_gui_update_length(length);
-    XtMapWidget(ft_status);
+    XtSetMappedWhenManaged(ft_status, True);
+    ft_status_mapped = true;
 }
 
 /* Process a protocol-generated abort. */
 void
 ft_gui_aborting(void)
 {
-    XtUnmapWidget(waiting);
-    XtUnmapWidget(ft_status);
-    XtMapWidget(aborting);
+    if (progress_shell == NULL) {
+	popup_progress();
+    }
+
+    XtSetMappedWhenManaged(waiting, False);
+    XtSetMappedWhenManaged(ft_status, False);
+    ft_status_mapped = false;
+    XtSetMappedWhenManaged(aborting, True);
 }
 
 /* Display an "Awaiting start of transfer" message. */
 void
 ft_gui_awaiting(void)
 {
+    if (progress_shell == NULL) {
+	popup_progress();
+    }
+
     if (ftc->is_action) {
 	popup_progress();
 	XtVaSetValues(from_file, XtNlabel,

@@ -74,6 +74,8 @@
 #define CHILD_BUF		1024
 #define DELAYED_CLOSE_MS	3000
 
+#define PORT_SUB		"%" PORT_ENV "%"
+
 static void child_data(task_cbh handle, const char *buf, size_t len,
 	bool success);
 static bool child_done(task_cbh handle, bool success, bool abort);
@@ -1142,6 +1144,7 @@ Script_action(ia_t ia, unsigned argc, const char **argv)
     bool interactive = false;
     const char *safe_argv0;
 #if !defined(_WIN32) /*[*/
+    bool stderr_devnull = false;
     pid_t pid;
     int inpipe[2] = { -1, -1 };
     int outpipe[2] = { -1, -1 };
@@ -1178,6 +1181,12 @@ Script_action(ia_t ia, unsigned argc, const char **argv)
 	    stdout_redirect = false;
 	    argc--;
 	    argv++;
+#if !defined(_WIN32) /*[*/
+	} else if (!strcasecmp(argv[0], KwDashNoStderr)) {
+	    stderr_devnull = true;
+	    argc--;
+	    argv++;
+#endif /*]*/
 	} else if (glue_gui_script_interactive() &&
 		!strcasecmp(argv[0], KwDashInteractive)) {
 	    interactive = true;
@@ -1306,7 +1315,11 @@ Script_action(ia_t ia, unsigned argc, const char **argv)
 	    } else {
 		dup2(open("/dev/null", O_WRONLY), 1);
 	    }
-	    dup2(stdoutpipe[1], 2);
+	    if (stderr_devnull) {
+		dup2(open("/dev/null", O_WRONLY), 2);
+	    } else {
+		dup2(stdoutpipe[1], 2);
+	    }
 	}
 
 	/* Export the names of the pipes, URL and port into the environment. */
@@ -1321,7 +1334,12 @@ Script_action(ia_t ia, unsigned argc, const char **argv)
 	/* Set up arguments. */
 	child_argv = (char **)Malloc((argc + 1) * sizeof(char *));
 	for (i = 0; i < argc; i++) {
-	    child_argv[i] = (char *)argv[i];
+	    char *arg = (char *)argv[i];
+	    const char *port_sub = strstr(argv[i], PORT_SUB);
+	    if (port_sub != NULL) {
+		arg = Asprintf("%.*s%u%s", (int)(port_sub - arg), arg, script_port, port_sub + strlen(PORT_SUB));
+	    }
+	    child_argv[i] = arg;
 	}
 	child_argv[i] = NULL;
 
@@ -1555,12 +1573,14 @@ Prompt_action(ia_t ia, unsigned argc, const char **argv)
 
     array_add(&nargv, nargc++, KwDashAsync);
     array_add(&nargv, nargc++, KwDashSingle);
+    array_add(&nargv, nargc++, KwDashNoStderr);
 #if !defined(_WIN32) /*[*/
     nargc = console_args(t, txAsprintf("%s>", params[0]), &nargv, nargc);
     array_add(&nargv, nargc++, "/bin/sh");
     array_add(&nargv, nargc++, "-c");
     array_add(&nargv, nargc++,
-	    txAsprintf("x3270if -I '%s'%s%s || (echo 'Press <Enter>'; read x)",
+	    txAsprintf("x3270if -t %s -I '%s'%s%s || (echo 'Press <Enter>'; read x)",
+		PORT_SUB,
 		params[0],
 		(params[1] != NULL)? txAsprintf(" -H '%s'", params[1]): "",
 		(params[2] != NULL)? txAsprintf(" -L '%s'", params[2]): ""));

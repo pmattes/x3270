@@ -1,4 +1,4 @@
-dnl Copyright (c) 2000-2025 Paul Mattes.
+dnl Copyright (c) 2000-2026 Paul Mattes.
 dnl All rights reserved.
 dnl
 dnl Redistribution and use in source and binary forms, with or without
@@ -162,5 +162,5 @@ if test "$PYTHON" = "not found"; then
 fi
 AC_SUBST(PYTHON)
 
-AC_CONFIG_FILES(Makefile Makefile.obj)
+AC_CONFIG_FILES(Makefile Makefile.obj Makefile.test Makefile.test.obj)
 AC_OUTPUT

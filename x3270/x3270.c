@@ -101,6 +101,7 @@
 #include "xappres.h"
 #include "xglobals.h"
 #include "xio.h"
+#include "xkb.h"
 #include "xkybd.h"
 #include "xmenubar.h"
 #include "xpopups.h"
@@ -117,7 +118,7 @@ Window          root_window;
 int             screen_depth;
 Widget          toplevel;
 XtAppContext    appcontext;
-Atom            a_delete_me, a_save_yourself, a_3270, a_registry, a_encoding,
+Atom            a_delete_me, a_3270, a_registry, a_encoding,
 		a_state, a_net_wm_state, a_net_wm_state_maximized_horz,
 		a_net_wm_state_maximized_vert, a_net_wm_state_fullscreen,
 		a_net_wm_name, a_atom, a_spacing,
@@ -144,8 +145,6 @@ static void	label_init(void);
 static void	sigchld_handler(int);
 static char    *user_icon_name = NULL;
 static void	copy_xres_to_res_bool(void);
-static void	poll_shift(Widget w, XtPointer client_data, String action_name, XEvent *event,
-	String *Params, Cardinal *num_params);
 
 XrmOptionDescRec base_options[]= {
     { OptActiveIcon,	DotActiveIcon,	XrmoptionNoArg,		ResTrue },
@@ -182,6 +181,7 @@ XrmOptionDescRec base_options[]= {
     { OptKeypadOn,	DotKeypadOn,	XrmoptionNoArg,		ResTrue },
     { OptKeyPasswd,	DotKeyPasswd,	XrmoptionSepArg,	NULL },
     { OptLoginMacro,	DotLoginMacro,	XrmoptionSepArg,	NULL },
+    { OptScale,		DotScale,	XrmoptionSepArg,	NULL },
     { OptTlsMaxProtocol,DotTlsMaxProtocol,XrmoptionSepArg,	NULL },
     { OptTlsMinProtocol,DotTlsMinProtocol,XrmoptionSepArg,	NULL },
     { OptMaximize,	DotMaximize,	XrmoptionNoArg,		ResTrue },
@@ -289,10 +289,11 @@ static struct option_help {
 	"Automatically start a pr3287 printer session to <luname>" },
     { OptProxy, "<type>:<host>[:<port>]", "Secify proxy type and server" },
     { OptReconnect, NULL, "Reconnect to host as soon as it disconnects" },
-    { OptSaveLines, "<n>", "Number of lines to save for scroll bar" },
-    { OptScripted, NULL, "Accept commands on standard input" },
     { OptScrollBar, NULL, "Turn on scroll bar" },
+    { OptScale, "<n>% or <n>x", "Set scaling for the window" },
+    { OptScripted, NULL, "Accept commands on standard input" },
     { OptSet, "<toggle>", "Turn on <toggle>" },
+    { OptSaveLines, "<n>", "Number of lines to save for scroll bar" },
     { OptSocket,  NULL, "Create socket for script control" },
     { OptScriptPort, "<port>",
 	"Listen on TCP port <port> for script connections" },
@@ -314,13 +315,6 @@ static struct option_help {
 	TLS_OPT_VERIFY_HOST_CERT },
     { OptVersion, NULL, "Display build options and character sets" },
     { OptXrm, "'x3270.<resource>: <value>'", "Set <resource> to <vale>" }
-};
-
-/* Fallback resources. */
-static String fallbacks[] = {
-    /* This should be overridden by real app-defaults. */
-    "*adVersion: fallback",
-    NULL
 };
 
 static void x3270_register(void);
@@ -467,16 +461,73 @@ save_command_string(int argc, char *argv[])
     command_string = vb_consume(&r);
 }
 
+/**
+ * @brief Ugly hack to get '-utenv' into appres early.
+ *
+ * @param[in] argc	Command-line argument count
+ * @param[in] argv	Command-line arguments
+ *
+ * @returns true if -utenv found
+ */
+static bool
+utenv_early(int argc, char *argv[])
+{
+    /*
+     * We need to see the '-utenv' command-line option before we read in the profile
+     * or session file, so we look for it explicitly here.
+     */
+    for (int i = 1; i < argc; i++) {
+	if (!strcmp(argv[i], OptUtEnv)) {
+	    return true;
+	}
+    }
+    return false;
+}
+
+/**
+ * @brief Issue a warning when a option has been misidentified on the command line
+ *
+ * @param[in] opt_name	Switch name
+ */
+static void
+mistaken_option(const char *opt_name)
+{
+    xs_warning("'%s' likely misidentified on the command line -- do not use '%s' as the parameter to another option",
+	    opt_name, opt_name);
+}
+
+/**
+ * @brief Run the x3270 infrastructure.
+ */
+static void
+run_infra(void)
+{
+    /* Run the task queues and one round of deferred actions. */
+    run_tasks();
+    while (run_deferred()) {
+	run_tasks();
+    }
+
+    /* Poll for exited children. */
+    poll_children();
+
+    /* Display the screen. */
+    screen_disp(false);
+
+    /* This transaction is complete. Free the memory. */
+    txflush();
+}
+
 int
 main(int argc, char *argv[])
 {
-#if !defined(USE_APP_DEFAULTS) /*[*/
     char *dname;
     int	i;
-#endif /*]*/
     Atom protocols[2];
     char *cl_hostname = NULL;
     int	model_number;
+    bool utenv_guessed = false;
+    bool mono_guessed = false;
     bool mono = false;
     char *session = NULL;
     XtResource *res;
@@ -520,14 +571,17 @@ main(int argc, char *argv[])
     }
 
     /* Parse a lone "-v" or "--help" first, without contacting a server. */
-    if (argc == 2 && (!strcmp(argv[1], OptV) ||
-		      !strcmp(argv[1], OptVersion))) {
+    if (argc == 2 && (!strcmp(argv[1], OptV) || !strcmp(argv[1], OptVersion))) {
 	dump_version();
     }
-    if (argc == 2 && (!strcmp(argv[1], OptHelp1) ||
-		      !strcmp(argv[1], OptHelp2))) {
+    if (argc == 2 && (!strcmp(argv[1], OptHelp1) || !strcmp(argv[1], OptHelp2))) {
 	cmdline_help();
 	exit(0);
+    }
+
+    /* Pick out -utenv explicitly, so we can use it during early initialization. */
+    if ((utenv_guessed = utenv_early(argc, argv))) {
+	appres.ut_env = true;
     }
 
     /*
@@ -586,31 +640,42 @@ main(int argc, char *argv[])
     dump_argv("after", argc, argv);
 #endif /*]*/
 
-    /* Save a copy of the command-line args for merging later. */
-    save_args(argc, argv);
-
-#if !defined(USE_APP_DEFAULTS) /*[*/
     /*
-     * Figure out which fallbacks to use, based on the "-mono"
-     * switch on the command line, and the depth of the display.
+     * Figure out which fallbacks to use.
+     *
+     * This involves some unfortunate guessing, assuming that a '-mono' or '-display' on the command
+     * line really is that option and not the parameter to someother option, and that a final command-line
+     * token that ends with '.x3270' is really a session file name and also not a parameter.
+     *
+     * This guessing can't be avoided, because it has to happen before XtGetApplicationResources() is
+     * called, and XtGetApplicationResources() is the only thing that knows what the current set of
+     * standard Xt command-line options are.
      */
     dname = NULL;
     for (i = 1; i < argc; i++) {
-	if (!strcmp(argv[i], "-mono")) {
-	    mono = true;
+	if (!strcmp(argv[i], OptMono)) {
+	    mono_guessed = true;
 	} else if (!strcmp(argv[i], "-display") && argc > i) {
 	    dname = argv[i+1];
 	}
     }
+    if (is_session_file(argc[argv - 1])) {
+	session = argv[argc - 1];
+    }
+
     display = XOpenDisplay(dname);
     if (display == NULL) {
-	XtError("Can't open display");
+	if (dname == NULL) {
+	    XtError("Can't open display");
+	} else {
+	    XtError("Can't open display ('-display' may have been misidentified on the command line "
+		    "as the parameter to another option)");
+	}
     }
-    if (DefaultDepthOfScreen(XDefaultScreenOfDisplay(display)) == 1) {
+    if (mono_guessed || DefaultDepthOfScreen(XDefaultScreenOfDisplay(display)) == 1) {
 	mono = true;
     }
     XCloseDisplay(display);
-#endif /*]*/
 
     /* Set up the command-line options and resources we support. */
     setup_options();
@@ -621,7 +686,7 @@ main(int argc, char *argv[])
 	    "X3270",
 	    options, num_options,
 	    &argc, argv,
-	    fallbacks,
+	    generate_fallbacks(session, mono),
 	    XtNinput, True,
 	    XtNallowShellResize, False,
 	    NULL);
@@ -677,16 +742,12 @@ main(int argc, char *argv[])
     }
 
     /* If the 'hostname' ends with .x3270, it is a session file. */
-    if (cl_hostname != NULL &&
-	strlen(cl_hostname) > strlen(".x3270") &&
-	!strcmp(cl_hostname + strlen(cl_hostname) - strlen(".x3270"),
-	    ".x3270")) {
-	session = cl_hostname;
+    if (cl_hostname != NULL && is_session_file(cl_hostname)) {
+	if (session != cl_hostname) {
+	    Error("Do not end the last command-line token with .x3270");
+	}
 	cl_hostname = NULL;
     }
-
-    /* Merge in the profile or session file. */
-    merge_profile(&rdb, session, mono);
 
     /*
      * Save copies of resources, because it turns out that
@@ -697,7 +758,8 @@ main(int argc, char *argv[])
     xres = (XtResource *)Malloc(num_xresources * sizeof(XtResource));
     memcpy(xres, xresources, num_xresources * sizeof(XtResource));
 
-    /* Fill in appres. */
+    /* Fill in appres and xappres. */
+    appres.ut_env = false;
     old_emh = XtAppSetWarningMsgHandler(appcontext,
 	    (XtErrorMsgHandler)trap_colormaps);
     XtGetApplicationResources(toplevel, (XtPointer)&appres, resources,
@@ -749,17 +811,16 @@ main(int argc, char *argv[])
 	cl_hostname = appres.hostname;
     }
 
-#if defined(USE_APP_DEFAULTS) /*[*/
-    /* Check the app-defaults version. */
-    if (!xappres.ad_version) {
-	XtError("Outdated app-defaults file");
-    } else if (!strcmp(xappres.ad_version, "fallback")) {
-	XtError("No app-defaults file");
-    } else if (strcmp(xappres.ad_version, app_defaults_version)) {
-	xs_error("app-defaults version mismatch: want %s, got %s",
-		app_defaults_version, xappres.ad_version);
+    /*
+     * Generate warnings for -utenv and -mono. There's not a whole lot we can do about our mistaken
+     * identification of -set, and -clear -- we just misbehave in weird ways.
+     */
+    if (utenv_guessed && !appres.ut_env) {
+	mistaken_option(OptUtEnv);
     }
-#endif /*]*/
+    if (mono_guessed && !appres.interactive.mono) {
+	mistaken_option(OptMono);
+    }
 
     /*
      * Before the call to error_init(), errors are generally fatal.
@@ -803,7 +864,6 @@ main(int argc, char *argv[])
     a_net_wm_state = XInternAtom(display, "_NET_WM_STATE", False);
     a_pixel_size = XInternAtom(display, "PIXEL_SIZE", False);
     a_registry = XInternAtom(display, "CHARSET_REGISTRY", False);
-    a_save_yourself = XInternAtom(display, "WM_SAVE_YOURSELF", False);
     a_spacing = XInternAtom(display, "SPACING", False);
     a_state = XInternAtom(display, "WM_STATE", False);
 
@@ -878,16 +938,13 @@ main(int argc, char *argv[])
     }
 
     screen_init();
+    xkb_init();
     info_popup_init();
     error_popup_init();
     macros_init();
 
     protocols[0] = a_delete_me;
-    protocols[1] = a_save_yourself;
-    XSetWMProtocols(display, XtWindow(toplevel), protocols, 2);
-
-    /* Save the command line. */
-    save_init(argc, argv[1], argv[2]);
+    XSetWMProtocols(display, XtWindow(toplevel), protocols, 1);
 
     /* Make sure we don't fall over any SIGPIPEs. */
     signal(SIGPIPE, SIG_IGN);
@@ -921,27 +978,10 @@ main(int argc, char *argv[])
 	temporary_compose_map(Apl, "Init");
     }
 
-    /* Register a hook for keyboard state polling. */
-    XtAppAddActionHook(appcontext, poll_shift, NULL);
-
     /* Process X events forever. */
     while (true) {
 	XtAppProcessEvent(appcontext, XtIMAll);
-
-	/* Run the task queues and one round of deferred actions. */
-	run_tasks();
-	if (run_deferred()) {
-	    run_tasks();
-	}
-
-	/* Poll for exited children. */
-	poll_children();
-
-	/* Display the screen. */
-	screen_disp(false);
-
-	/* This transaction is complete. Free the memory. */
-	txflush();
+	run_infra();
     }
 }
 
@@ -1029,44 +1069,6 @@ x3270_register(void)
     register_schange(ST_CONNECT, x3270_connect);
     register_schange(ST_3270_MODE, relabel);
     register_schange(ST_REMODEL, relabel);
-}
-
-/* Poll for changes in Shift, Meta, Alt and CapsLock state. */
-static void
-poll_shift(Widget w, XtPointer client_data, String action_name, XEvent *event,
-	String *Params, Cardinal *num_params)
-{
-    vcdtrace(TC_SCHED, "poll_shift hook\n");
-
-    Window root, child;
-    int root_x, root_y, win_x, win_y;
-    unsigned int state;
-
-    if (!XQueryPointer(display, DefaultRootWindow(display),
-            &root, &child, &root_x, &root_y, &win_x, &win_y, &state)) {
-        vctrace(TC_UI, "poll_shift: XQueryPointer failed\n");
-        return;
-    }
-
-    int shift = 0;
-    if (state & LockMask) {
-        shift |= CapsLock;
-    }
-    if (state & ShiftMask) {
-	shift |= ShiftKeyDown;
-    }
-
-    /* If Meta and Alt are both defined but are the same modifier, only report Alt. */
-    unsigned int meta = xkybd_meta_mask();
-    unsigned int alt = xkybd_alt_mask();
-    if (meta && (meta != alt) && (state & meta)) {
-	shift |= MetaKeyDown;
-    }
-    if (alt && (state & alt)) {
-	shift |= AltKeyDown;
-    }
-
-    shift_event(shift);
 }
 
 /*

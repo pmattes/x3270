@@ -1,0 +1,31 @@
+# Makefile for the standalone Xt window-manager resize diagnostic.
+
+CC = @CC@
+CFLAGS = @CFLAGS@
+CPPFLAGS = @CPPFLAGS@
+LDFLAGS = @LDFLAGS@
+LIBS = @LIBS@
+
+all: wmtest wmsimple
+
+wmtest: wmtest.o
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+wmsimple: wmsimple.o
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+wmtest.o: wmtest.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+wmsimple.o: wmsimple.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+clean:
+	rm -f wmtest wmsimple wmtest.o wmsimple.o wmtest.d wmsimple.d
+
+distclean: clean
+	rm -f Makefile
+
+.PHONY: all clean distclean
+
+-include wmtest.d wmsimple.d

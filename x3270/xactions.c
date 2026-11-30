@@ -65,6 +65,23 @@
 
 #define N_WRAPPERS	100
 
+#define SHIFT_MODNAME		"Shift"
+#define CTRL_MODNAME		"Ctrl"
+#define LOCK_MODNAME		"Lock"
+#define MOD1_MODNAME		"Mod1"
+#define MOD2_MODNAME		"Mod2"
+#define MOD3_MODNAME		"Mod3"
+#define MOD4_MODNAME		"Mod4"
+#define MOD5_MODNAME		"Mod5"
+#define BUTTON1_MODNAME		"Button1"
+#define BUTTON2_MODNAME		"Button2"
+#define BUTTON3_MODNAME		"Button3"
+#define BUTTON4_MODNAME		"Button4"
+#define BUTTON5_MODNAME		"Button5"
+
+#define META_KEYNAME		"Meta"
+#define NUM_LOCK_KEYNAME	"Num_Lock"
+
 static void xaction_ndebug(const char *aname, XEvent *event, String *params,
 	Cardinal *num_params);
 
@@ -76,21 +93,40 @@ static struct {
     unsigned int mask;
     bool is_meta;
 } skeymask[MAP_SIZE] = {
-    { { "Shift" }, ShiftMask, false },
-    { { NULL } /* Lock */, LockMask, false },
-    { { "Ctrl" }, ControlMask, false },
+    { { SHIFT_MODNAME }, ShiftMask, false },
+    { { NULL }, LockMask, false },
+    { { CTRL_MODNAME }, ControlMask, false },
     { { NULL }, Mod1Mask, false },
     { { NULL }, Mod2Mask, false },
     { { NULL }, Mod3Mask, false },
     { { NULL }, Mod4Mask, false },
     { { NULL }, Mod5Mask, false },
-    { { "Button1" }, Button1Mask, false },
-    { { "Button2" }, Button2Mask, false },
-    { { "Button3" }, Button3Mask, false },
-    { { "Button4" }, Button4Mask, false },
-    { { "Button5" }, Button5Mask, false }
+    { { BUTTON1_MODNAME }, Button1Mask, false },
+    { { BUTTON2_MODNAME }, Button2Mask, false },
+    { { BUTTON3_MODNAME }, Button3Mask, false },
+    { { BUTTON4_MODNAME }, Button4Mask, false },
+    { { BUTTON5_MODNAME }, Button5Mask, false }
 };
-static bool know_mods = false;
+
+static struct {
+    const char *name;
+    unsigned int mask;
+} keymask[] = {
+    { SHIFT_MODNAME, ShiftMask },
+    { LOCK_MODNAME, LockMask },
+    { CTRL_MODNAME, ControlMask },
+    { MOD1_MODNAME, Mod1Mask },
+    { MOD2_MODNAME, Mod2Mask },
+    { MOD3_MODNAME, Mod3Mask },
+    { MOD4_MODNAME, Mod4Mask },
+    { MOD5_MODNAME, Mod5Mask },
+    { BUTTON1_MODNAME, Button1Mask },
+    { BUTTON2_MODNAME, Button2Mask },
+    { BUTTON3_MODNAME, Button3Mask },
+    { BUTTON4_MODNAME, Button4Mask },
+    { BUTTON5_MODNAME, Button5Mask },
+    { NULL, 0 },
+};
 
 /*
  * The set-up of Xt actions is not straightforward.
@@ -147,6 +183,7 @@ static XtActionsRec xactions[] = {
     { "move-select",	move_select_xaction },
     { PA_END,		PA_End_xaction },
     { PA_KEYMAP_TRACE,	PA_KeymapTrace_xaction },
+    { PA_PFX "cancel",	PA_cancel_xaction },
     { PA_PFX "ConfigureNotify", PA_ConfigureNotify_xaction },
     { PA_PFX "confirm",	PA_confirm_xaction },
     { PA_PFX "dialog-copy", PA_dialog_copy_xaction },
@@ -156,8 +193,6 @@ static XtActionsRec xactions[] = {
     { PA_PFX "Expose",	PA_Expose_xaction },
     { PA_PFX "Focus",	PA_Focus_xaction },
     { PA_PFX "GraphicsExpose", PA_GraphicsExpose_xaction },
-    { PA_PFX "KeymapNotify", PA_KeymapNotify_xaction },
-    { PA_PFX "Shift",	PA_Shift_xaction },
     { PA_PFX "StateChanged", PA_StateChanged_xaction },
     { PA_PFX "VisibilityNotify",PA_VisibilityNotify_xaction },
     { PA_PFX "WMProtocols",	PA_WMProtocols_xaction },
@@ -404,12 +439,18 @@ action_name(XtActionProc action)
 static void
 learn_modifiers(void)
 {
+    static bool know_mods = false;
+    if (know_mods) {
+	return;
+    }
+    know_mods = true;
+
     XModifierKeymap *mm;
     int i, j, k;
     static char *default_modname[] = {
-	NULL, NULL, "Ctrl",
-	"Mod1", "Mod2", "Mod3", "Mod4", "Mod5",
-	"Button1", "Button2", "Button3", "Button4", "Button5"
+	NULL, NULL, CTRL_MODNAME,
+	MOD1_MODNAME, MOD2_MODNAME, MOD3_MODNAME, MOD4_MODNAME, MOD5_MODNAME,
+	BUTTON1_MODNAME, BUTTON2_MODNAME, BUTTON3_MODNAME, BUTTON4_MODNAME, BUTTON5_MODNAME
     };
 
     mm = XGetModifierMapping(display);
@@ -428,7 +469,7 @@ learn_modifiers(void)
 	    switch(XkbKeycodeToKeysym(display, kc, 0, 0)) {
 	    case XK_Meta_L:
 	    case XK_Meta_R:
-		name = "Meta";
+		name = META_KEYNAME;
 		is_meta = true;
 		break;
 	    case XK_Alt_L:
@@ -444,7 +485,7 @@ learn_modifiers(void)
 		name = "Hyper";
 		break;
 	    case XK_Num_Lock:
-		name = "Num_Lock";
+		name = NUM_LOCK_KEYNAME;
 		break;
 	    default:
 		break;
@@ -496,10 +537,7 @@ key_symbolic_state(unsigned int state, int *iteration)
     const char *comma = "";
     int i;
 
-    if (!know_mods) {
-	learn_modifiers();
-	know_mods = true;
-    }
+    learn_modifiers();
 
     if (*iteration == 0) {
 	/* First time, build the table. */
@@ -557,17 +595,15 @@ key_symbolic_state(unsigned int state, int *iteration)
     return rs;
 }
 
-/* Return whether or not an KeyPress event state includes the Meta key. */
+/* Return whether or not a KeyPress event state includes the Meta key. */
 bool
 event_is_meta(int state)
 {
     int i;
 
     /* Learn the modifier map. */
-    if (!know_mods) {
-	learn_modifiers();
-	know_mods = true;
-    }
+    learn_modifiers();
+
     for (i = 0; i < MAP_SIZE; i++) {
 	if (skeymask[i].name[0] != NULL &&
 	    skeymask[i].is_meta &&
@@ -584,29 +620,9 @@ key_state(unsigned int state)
 {
     static char rs[64];
     const char *comma = "";
-    static struct {
-	const char *name;
-	unsigned int mask;
-    } keymask[] = {
-	{ "Shift", ShiftMask },
-	{ "Lock", LockMask },
-	{ "Control", ControlMask },
-	{ "Mod1", Mod1Mask },
-	{ "Mod2", Mod2Mask },
-	{ "Mod3", Mod3Mask },
-	{ "Mod4", Mod4Mask },
-	{ "Mod5", Mod5Mask },
-	{ "Button1", Button1Mask },
-	{ "Button2", Button2Mask },
-	{ "Button3", Button3Mask },
-	{ "Button4", Button4Mask },
-	{ "Button5", Button5Mask },
-	{ NULL, 0 },
-    };
-    int i;
 
     rs[0] = '\0';
-    for (i = 0; keymask[i].name; i++) {
+    for (int i = 0; keymask[i].name; i++) {
 	if (state & keymask[i].mask) {
 	    strcat(rs, comma);
 	    strcat(rs, keymask[i].name);
@@ -883,4 +899,39 @@ xaction_internal(XtActionProc action, enum iaction cause, const char *parm1,
     default:
 	break;
     }
+}
+
+/**
+ * @brief Return the modifier name (for a translation table) for a mask.
+ * @returns Modifier name, or NULL.
+ */
+static const char *
+mod_name(unsigned int mask)
+{
+    for (int i = 0; keymask[i].name; i++) {
+	if (keymask[i].mask == mask) {
+	    return keymask[i].name;
+	}
+    }
+    return NULL;
+}
+
+/**
+ * @brief Return the modifier name for NumLock.
+ * @returns Modifier name as a string, or NULL.
+ */
+const char *
+numlock_modifier(void)
+{
+    learn_modifiers();
+    for (int i = 0; i < MAP_SIZE; i++) {
+	for (int j = 0; j < MAX_MODS_PER; j++) {
+	    const char *n = skeymask[i].name[j];
+
+	    if (n != NULL && !strcmp(n, NUM_LOCK_KEYNAME)) {
+		return mod_name(skeymask[i].mask);
+	    }
+	}
+    }
+    return NULL;
 }

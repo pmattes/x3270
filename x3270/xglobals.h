@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1993-2025 Paul Mattes.
+ * Copyright (c) 1993-2026 Paul Mattes.
  * Copyright (c) 2005, Don Russell.
  * Copyright (c) 1990, Jeff Sparkes.
  * All rights reserved.
@@ -52,7 +52,6 @@ extern Atom		a_net_wm_state_maximized_horz;
 extern Atom		a_net_wm_state_maximized_vert;
 extern Atom		a_net_wm_state_fullscreen;
 extern Atom		a_pixel_size;
-extern Atom		a_save_yourself;
 extern Atom		a_spacing;
 extern Atom		a_state;
 extern Display		*display;
@@ -64,7 +63,3 @@ extern char		*user_title;
 
 extern XrmOptionDescRec *options;
 extern int num_options;
-
-#if defined(USE_APP_DEFAULTS) /*[*/
-extern const char	*app_defaults_version;
-#endif /*]*/

@@ -57,6 +57,7 @@
 # define LOCAL_CODEPAGE	0
 #endif /*]*/
 
+bool codepage_initted = false;
 unsigned long cgcsgid = 0x02b90025;
 unsigned long cgcsgid_dbcs = 0x02b90025;
 int dbcs = 0;
@@ -115,5 +116,6 @@ codepage_init(const char *cpname)
 	cgcsgid_dbcs = strtoul(cgcsgid_str, NULL, 0);
     }
 
+    codepage_initted = true;
     return CS_OKAY;
 }

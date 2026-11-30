@@ -47,6 +47,7 @@
 
 #include "about.h"
 #include "codepage.h"
+#include "dialog.h"
 #include "host.h"
 #include "keymap.h"
 #include "linemode.h"
@@ -61,6 +62,10 @@
 #include "xappres.h"
 #include "xscreen.h"
 #include "xpopups.h"
+
+#include "x3270.bm"
+#include "x3270_15.bm"
+#include "x3270_20.bm"
 
 static Widget about_shell = NULL;
 static Widget about_form;
@@ -170,12 +175,58 @@ hms(time_t ts)
 	NULL); \
     }
 
-static void ignore_vd(int vd _is_unused)
+static void
+ignore_vd(int vd _is_unused)
 {
 }
 
-static void ignore_w_prev(Widget w_prev _is_unused)
+static void
+ignore_w_prev(Widget w_prev _is_unused)
 {
+}
+
+/**
+ * @brief Gets a scaled version of the x3270 icon
+ * @returns Bitmap of the icon
+ */
+static Pixmap
+get_icon(void)
+{
+    int scaled_width;
+    int scaled_height;
+    unsigned char *scaled_bits;
+    static Pixmap icon;
+    static bool allocated = false;
+    static int last_scaled_width = 0;
+
+    /* Compute the new dimensions. */
+    if (rescale(x3270_width) >= x3270_20_width) {
+        scaled_width = x3270_20_width;
+        scaled_height = x3270_20_height;
+        scaled_bits = x3270_20_bits;
+    } else if (rescale(x3270_width) >= x3270_15_width) {
+        scaled_width = x3270_15_width;
+        scaled_height = x3270_15_height;
+        scaled_bits = x3270_15_bits;
+    } else {
+        scaled_width = x3270_width;
+        scaled_height = x3270_height;
+        scaled_bits = x3270_bits;
+    }
+
+    /* If they are the same as last time, return the previous one. */
+    if (allocated && scaled_width == last_scaled_width) {
+	return icon;
+    }
+
+    /* Free the old one and allocate a new one. */
+    if (allocated) {
+	XFreePixmap(display, icon);
+    }
+    icon = XCreateBitmapFromData(display, root_window,
+	    (char *)scaled_bits, scaled_width, scaled_height);
+    allocated = true;
+    return icon;
 }
 
 /* Called when the "About x3270->Copyright" button is pressed */
@@ -230,12 +281,13 @@ DAMAGE.";
 
     about_shell = XtVaCreatePopupShell(
 	"aboutCopyrightPopup", transientShellWidgetClass, toplevel,
+	XtNtransientFor, toplevel,
 	NULL);
     XtAddCallback(about_shell, XtNpopupCallback, place_popup,
 	(XtPointer) CenterP);
     XtAddCallback(about_shell, XtNpopdownCallback, destroy_about,
 	NULL);
-    XtOverrideTranslations(about_shell, common_translations(true));
+    XtOverrideTranslations(about_shell, common_translations());
 
     /* Create a form in the popup */
 
@@ -248,7 +300,7 @@ DAMAGE.";
     left_anchor = XtVaCreateManagedWidget(
 	"icon", labelWidgetClass, about_form,
 	XtNborderWidth, 0,
-	XtNbitmap, x3270_icon,
+	XtNbitmap, get_icon(),
 	XtNfromVert, w,
 	XtNleft, XtChainLeft,
 	NULL);
@@ -311,12 +363,13 @@ popup_about_config(void)
     /* Create the popup */
     about_shell = XtVaCreatePopupShell(
 	"aboutConfigPopup", transientShellWidgetClass, toplevel,
+	XtNtransientFor, toplevel,
 	NULL);
     XtAddCallback(about_shell, XtNpopupCallback, place_popup,
 	(XtPointer) CenterP);
     XtAddCallback(about_shell, XtNpopdownCallback, destroy_about,
 	NULL);
-    XtOverrideTranslations(about_shell, common_translations(true));
+    XtOverrideTranslations(about_shell, common_translations());
 
     /* Create a form in the popup */
     about_form = XtVaCreateManagedWidget(
@@ -327,7 +380,7 @@ popup_about_config(void)
     left_anchor = XtVaCreateManagedWidget(
 	"icon", labelWidgetClass, about_form,
 	XtNborderWidth, 0,
-	XtNbitmap, x3270_icon,
+	XtNbitmap, get_icon(),
 	XtNfromVert, w,
 	XtNleft, XtChainLeft,
 	NULL);
@@ -511,12 +564,13 @@ popup_about_status(void)
     /* Create the popup */
     about_shell = XtVaCreatePopupShell(
 	"aboutStatusPopup", transientShellWidgetClass, toplevel,
+	XtNtransientFor, toplevel,
 	NULL);
     XtAddCallback(about_shell, XtNpopupCallback, place_popup,
 	(XtPointer) CenterP);
     XtAddCallback(about_shell, XtNpopdownCallback, destroy_about,
 	NULL);
-    XtOverrideTranslations(about_shell, common_translations(true));
+    XtOverrideTranslations(about_shell, common_translations());
 
     /* Create a form in the popup */
     about_form = XtVaCreateManagedWidget(
@@ -527,7 +581,7 @@ popup_about_status(void)
     left_anchor = XtVaCreateManagedWidget(
 	"icon", labelWidgetClass, about_form,
 	XtNborderWidth, 0,
-	XtNbitmap, x3270_icon,
+	XtNbitmap, get_icon(),
 	XtNfromVert, w,
 	XtNleft, XtChainLeft,
 	NULL);

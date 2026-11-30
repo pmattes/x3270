@@ -158,11 +158,14 @@ typedef struct {
 	bool	 menubar;
 	bool	 mono;
 	char	*no_telnet_input_mode;
-	bool	 print_dialog;	/* Windows only */
+#if defined(_WIN32) /*[*/
+	bool	 print_dialog;
+#endif /*]*/
 	char	*printer_lu;
 	char	*printer_opts;
 	int	 save_lines;
 	bool	 visual_bell;
+	char	*scale;
     } interactive;
 
     /* File transfer fields. */

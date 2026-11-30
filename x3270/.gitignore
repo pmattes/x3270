@@ -1,3 +1,5 @@
 conf.h
 Imakefile
 Makefile.obj
+Makefile.test
+Makefile.test.obj

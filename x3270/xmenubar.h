@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1995-2010, 2013-2015 Paul Mattes.
+ * Copyright (c) 1995-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -42,7 +42,7 @@ extern toggle_widget_t toggle_widget[N_TOGGLES];
 Dimension menubar_qheight(Dimension container_width);
 void HandleMenu_xaction(Widget w, XEvent *event, String *params,
 	Cardinal *num_params);
-void menubar_init(Widget container, Dimension overall_width,
+void menubar_init(bool force_regen, Widget container, Dimension overall_width,
 	Dimension current_width);
 void menubar_keypad_changed(void);
 void menubar_keypad_sensitive(bool sensitive);

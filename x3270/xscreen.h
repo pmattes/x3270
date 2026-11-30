@@ -112,6 +112,7 @@ extern Pixmap x3270_icon;
 extern Dimension main_width;
 extern bool model_changed;
 extern bool oversize_changed;
+extern bool scale_changed;
 extern bool scheme_changed;
 extern Window *screen_window;
 extern bool scrollbar_changed;
@@ -136,8 +137,6 @@ void PA_Focus_xaction(Widget w, XEvent *event, String *params,
 	Cardinal *num_params);
 void PA_GraphicsExpose_xaction(Widget w, XEvent *event, String *params,
 	Cardinal *num_params);
-void PA_KeymapNotify_xaction(Widget w, XEvent *event, String *params,
-	Cardinal *num_params);
 void PA_StateChanged_xaction(Widget w, XEvent *event, String *params,
 	Cardinal *num_params);
 void PA_VisibilityNotify_xaction(Widget w, XEvent *event, String *params,
@@ -153,21 +152,23 @@ GC screen_crosshair_gc(void);
 void screen_disp(bool erasing);
 void screen_extended(bool extended);
 GC screen_gc(int color);
+unsigned screen_get_scale(void);
 GC screen_invgc(int color);
 void screen_m3279(bool m3279);
-void screen_newcodepage(char *cpname);
+void screen_newcodepage(const char *cpname);
 void screen_newfont(const char *fontname, bool do_popup, bool is_cs);
 void screen_newscheme(char *s);
 bool screen_obscured(void);
 void screen_preinit(void);
 void screen_remodel(int mn, int ovc, int ovr);
+bool screen_safe_to_reconfigure(void);
 void screen_set_keymap(void);
 void screen_set_temp_keymap(XtTranslations trans);
 void screen_showikeypad(bool on);
 void screen_snap_size(void);
 void set_aicon_label(char *l);
 void set_translations(Widget w, XtTranslations *t00, XtTranslations *t0);
-void shift_event(int event_state);
+void shift_event(int event_state, bool override);
 void screen_register(void);
 XChar2b screen_vcrosshair(void);
 Dimension rescale(Dimension d);
@@ -187,3 +188,18 @@ struct font_list {
 };
 extern struct font_list *font_list;
 extern int font_count;
+extern int resource_font_count;
+
+struct font_family {
+    char		*name;
+    struct font_family	*next;
+};
+extern struct font_family *font_families;
+extern int font_family_count;
+
+typedef enum { SR_DEFAULT, SR_RESOURCE, SR_MENU, SR_TOGGLE } sr_cause_t;
+extern void scale_reinit(unsigned scale_percent, sr_cause_t cause);
+
+enum sc_result { SC_INVALID = -1, SC_PERCENT, SC_MULTIPLIER };
+enum sc_result scale_to_percent(const char *s, unsigned *percent, unsigned *dpi, bool *clamped);
+

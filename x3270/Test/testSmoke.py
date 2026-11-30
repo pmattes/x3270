@@ -82,7 +82,7 @@ class TestX3270Smoke(cti):
         # Make sure the image is correct.
         rv1 = os.system(f'cmp -s {name} x3270/Test/ibmlink.bmp')
         rv2 = os.system(f'cmp -s {name} x3270/Test/ibmlink2.bmp')
-        self.assertTrue(rv1 == 0 or rv2 == 0, 'Screen image did not match reference image')
+        self.assertTrue(rv1 == 0 or rv2 == 0, f'Screen image {name} did not match reference images x3270/Test/ibmlink.bmp or x3270/Test/ibmlink2.bmp')
         if not 'GENERATE' in os.environ:
             os.unlink(name)
 

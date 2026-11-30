@@ -29,8 +29,7 @@
 
 /*
  *	save.c
- *		Implements the response to the WM_SAVE_YOURSELF message and
- *		x3270 profiles.
+ *		x3270 profile and session file support
  */
 
 #include "globals.h"
@@ -38,556 +37,55 @@
 
 #include <X11/StringDefs.h>
 #include <X11/Xatom.h>
-#include <pwd.h>
+#include <assert.h>
 #include <errno.h>
+#include <pwd.h>
 #include "appres.h"
 #include "resources.h"
 
 #include "codepage.h"
-#if !defined(USE_APP_DEFAULTS) /*[*/
-# include "fallbacks.h"
-#endif /*]*/
+#include "fallbacks.h"
 #include "idle.h"
 #include "keymap.h"
 #include "popups.h"
 #include "save.h"
 #include "screen.h"
 #include "toggles.h"
+#include "trace.h"
 #include "txa.h"
 #include "utils.h"
+#include "varbuf.h"
 #include "xappres.h"
 #include "xkeypad.h"
 #include "xsave.h"
 #include "xscreen.h"
 
-/* Support for WM_SAVE_YOURSELF. */
-
-char *updated_command_string = NULL;
-
-static char *cmd;
-static int cmd_len;
-
-#define NWORDS	1024
-
-static char **tmp_cmd;
-static int tcs;
-
-static Status x_get_window_attributes(Window w, XWindowAttributes *wa);
-
-/* Search for an option in the tmp_cmd array. */
-static int
-cmd_srch(const char *s)
-{
-    int i;
-
-    for (i = 1; i < tcs; i++) {
-	if (tmp_cmd[i] && !strcmp(tmp_cmd[i], s)) {
-	    return i;
-	}
-    }
-    return 0;
-}
-
-/* Replace an options in the tmp_cmd array. */
-static void
-cmd_replace(int ix, const char *s)
-{
-    XtFree(tmp_cmd[ix]);
-    tmp_cmd[ix] = XtNewString(s);
-}
-
-/* Append an option to the tmp_cmd array. */
-static void
-cmd_append(const char *s)
-{
-    tmp_cmd[tcs++] = XtNewString(s);
-    tmp_cmd[tcs] = (char *) NULL;
-}
-
-/* Delete an option from the tmp_cmd array. */
-static void
-cmd_delete(int ix)
-{
-    XtFree(tmp_cmd[ix]);
-    tmp_cmd[ix] = (char *) NULL;
-}
-
-/* Save the screen geometry. */
-static void
-save_xy(void)
-{
-    const char *tbuf;
-    Window window, frame, child;
-    XWindowAttributes wa;
-    int x, y;
-    int ix;
-
-    window = XtWindow(toplevel);
-    if (!x_get_window_attributes(window, &wa))
-	return;
-    XTranslateCoordinates(display, window, wa.root,
-	    -wa.border_width, -wa.border_width,
-	    &x, &y, &child);
-
-    frame = XtWindow(toplevel);
-    while (true) {
-	Window root, parent;
-	Window *wchildren;
-	unsigned int nchildren;
-
-	int status = XQueryTree(display, frame, &root, &parent, &wchildren,
-		&nchildren);
-	if (status && wchildren) {
-	    XFree((char *)wchildren);
-	}
-	if (parent == root || !parent || !status) {
-	    break;
-	}
-	frame = parent;
-    }
-    if (frame != window) {
-	if (!x_get_window_attributes(frame, &wa)) {
-	    return;
-	}
-	x = wa.x;
-	y = wa.y;
-    }
-
-    tbuf = txAsprintf("+%d+%d", x, y);
-    if ((ix = cmd_srch("-geometry"))) {
-	cmd_replace(ix + 1, tbuf);
-    } else {
-	cmd_append("-geometry");
-	cmd_append(tbuf);
-    }
-}
-
-/* Save the icon information: state, label, geometry. */
-static void
-save_icon(void)
-{
-    unsigned char *data;
-    int iconX, iconY;
-    const char *tbuf;
-    int ix;
-    unsigned long nitems;
-
-    {
-	Atom actual_type;
-	int actual_format;
-	unsigned long leftover;
-
-	if (XGetWindowProperty(display, XtWindow(toplevel), a_state, 0L, 2L,
-		    False, a_state, &actual_type, &actual_format, &nitems,
-		    &leftover, &data) != Success) {
-	    return;
-	}
-	if (actual_type != a_state || actual_format != 32 || nitems < 1) {
-	    goto done;
-	}
-    }
-
-    ix = cmd_srch("-iconic");
-    if (*(unsigned long *)data == IconicState) {
-	if (!ix) {
-	    cmd_append("-iconic");
-	}
-    } else {
-	if (ix) {
-	    cmd_delete(ix);
-	}
-    }
-
-    if (nitems < 2) {
-	goto done;
-    }
-
-    {
-	Window icon_window;
-	XWindowAttributes wa;
-	Window child;
-
-	icon_window = *(Window *)(data + sizeof(unsigned long));
-	if (icon_window == None) {
-	    goto done;
-	}
-	if (!x_get_window_attributes(icon_window, &wa)) {
-	    goto done;
-	}
-	XTranslateCoordinates(display, icon_window, wa.root,
-		-wa.border_width, -wa.border_width, &iconX, &iconY, &child);
-	if (!iconX && !iconY) {
-	    goto done;
-	}
-    }
-
-    tbuf = txAsprintf("%d", iconX);
-    ix = cmd_srch(OptIconX);
-    if (ix) {
-	cmd_replace(ix + 1, tbuf);
-    } else {
-	cmd_append(OptIconX);
-	cmd_append(tbuf);
-    }
-
-    tbuf = txAsprintf("%d", iconY);
-    ix = cmd_srch(OptIconY);
-    if (ix) {
-	cmd_replace(ix + 1, tbuf);
-    } else {
-	cmd_append(OptIconY);
-	cmd_append(tbuf);
-    }
-done:
-    XFree((char *)data);
-    return;
-}
-
-/* Save the keymap information. */
-static void
-save_keymap(void)
-{
-   /* Note: keymap propogation is deliberately disabled, because it
-      may vary from workstation to workstation.  The recommended
-      way of specifying keymaps is through your .Xdefaults or the
-      KEYMAP or KEYBD environment variables, which can be easily set
-      in your .login or .profile to machine-specific values; the
-      -keymap switch is really for debugging or testing keymaps.
-
-      I'm sure I'll regret this.  */
-
-#if defined(notdef) /*[*/
-    if (current_keymap) {
-	add_string(v, OptKeymap);
-	add_string(v, current_keymap);
-    }
-#endif /*]*/
-}
-
-/* Save the model name. */
-static void
-save_model(void)
-{
-    int ix;
-
-    if (!model_changed) {
-	return;
-    }
-    if ((ix = cmd_srch(OptModel)) && strcmp(tmp_cmd[ix], appres.model)) {
-	cmd_replace(ix + 1, appres.model);
-    } else {
-	cmd_append(OptModel);
-	cmd_append(appres.model);
-    }
-}
-
-/* Save the emulator font. */
-static void
-save_efont(void)
-{
-    int ix;
-
-    if (!efont_changed) {
-	return;
-    }
-    if ((ix = cmd_srch(OptEmulatorFont)) && strcmp(tmp_cmd[ix], efontname)) {
-	cmd_replace(ix + 1, efontname);
-    } else {
-	cmd_append(OptEmulatorFont);
-	cmd_append(efontname);
-    }
-}
-
-/* Save the keypad state. */
-static void
-save_keypad(void)
-{
-    int ix;
-
-    ix = cmd_srch(OptKeypadOn);
-    if (xappres.keypad_on || keypad_popped) {
-	if (!ix) {
-	    cmd_append(OptKeypadOn);
-	}
-    } else {
-	if (ix) {
-	    cmd_delete(ix);
-	}
-    }
-}
-
-/* Save the scrollbar state. */
-static void
-save_scrollbar(void)
-{
-    int i_on, i_off;
-
-    if (!scrollbar_changed) {
-	return;
-    }
-    i_on = cmd_srch(OptScrollBar);
-    i_off = cmd_srch(OptNoScrollBar);
-    if (toggled(SCROLL_BAR)) {
-	if (!i_on) {
-	    if (i_off) {
-		cmd_replace(i_off, OptScrollBar);
-	    } else {
-	    }
-		cmd_append(OptScrollBar);
-	}
-    } else {
-	if (!i_off) {
-	    if (i_on) {
-		cmd_replace(i_on, OptNoScrollBar);
-	    } else {
-		cmd_append(OptNoScrollBar);
-	    }
-	}
-    }
-}
-
-/* Save the name of the host we are connected to. */
-static void
-save_host(void)
-{
-    char *space;
-
-    if (!CONNECTED) {
-	return;
-    }
-    space = strchr(full_current_host, ' ');
-    if (space == (char *) NULL) {
-	cmd_append(full_current_host);
-    } else {
-	char *tmp = XtNewString(full_current_host);
-	char *port;
-
-	space = strchr(tmp, ' ');
-	*space = '\0';
-	cmd_append(tmp);
-	port = space + 1;
-	while (*port == ' ') {
-	    port++;
-	}
-	if (*port) {
-	    cmd_append(port);
-	}
-	XtFree(tmp);
-    }
-}
-
-/* Save the settings of each of the toggles. */
-static void
-save_toggles(void)
-{
-    toggle_index_t i;
-    int j;
-    int ix;
-
-    for (i = 0; i < N_TOGGLES; i++) {
-	toggle_index_t tix = toggle_names[i].index;
-
-	if (!toggle_changed(tix)) {
-	    continue;
-	}
-
-	/*
-	 * Find the last "-set" or "-clear" for this toggle.
-	 * If there is a preferred alias, delete them instead.
-	 */
-	ix = 0;
-	for (j = 1; j < tcs; j++) {
-	    if (tmp_cmd[j] &&
-		(!strcmp(tmp_cmd[j], OptSet) ||
-		 !strcmp(tmp_cmd[j], OptClear)) &&
-		tmp_cmd[j+1] &&
-		!strcmp(tmp_cmd[j+1], toggle_names[i].name)) {
-
-		if (toggle_names[i].is_alias) {
-		    cmd_delete(j);
-		    cmd_delete(j + 1);
-		} else {
-		    ix = j;
-		}
-	    }
-	}
-
-	/* Handle aliased switches. */
-	switch (tix) {
-	case SCROLL_BAR:
-	    continue;	/* +sb/-sb done separately */
-	case TRACING:
-	    ix = cmd_srch(OptTrace);
-	    if (toggled(TRACING)) {
-		if (!ix) {
-		    cmd_append(OptTrace);
-		}
-	    } else {
-		if (ix) {
-		    cmd_delete(ix);
-		}
-	    }
-	    continue;
-	default:
-	    break;
-	}
-
-	/* If need be, switch "-set" with "-clear", or append one. */
-	if (toggled(tix)) {
-	    if (ix && strcmp(tmp_cmd[ix], OptSet)) {
-		cmd_replace(ix, OptSet);
-	    } else if (!ix) {
-		cmd_append(OptSet);
-		cmd_append(toggle_names[i].name);
-	    }
-	} else {
-	    if (ix && strcmp(tmp_cmd[ix], OptClear)) {
-		cmd_replace(ix, OptClear);
-	    } else if (!ix) {
-		cmd_append(OptClear);
-		    cmd_append(toggle_names[i].name);
-	    }
-	}
-    }
-}
-
-/* Remove a positional parameter from the command line. */
-static void
-remove_positional(char *s)
-{
-    char *c;
-
-    c = cmd + cmd_len - 2;	/* last byte of last arg */
-    while (*c && c >= cmd) {
-	    c--;
-    }
-    if (strcmp(s, c + 1)) {
-	XtError("Command-line switches must precede positional arguments");
-    }
-    cmd_len = c - cmd;
-}
-
-/* Save a copy of he XA_WM_COMMAND poperty. */
-void
-save_init(int argc, char *hostname, char *port)
-{
-    Atom actual_type;
-    int actual_format;
-    unsigned long nitems;
-    unsigned long bytes_after;
-
-    /*
-     * Fetch the initial value of the XA_COMMAND property and store
-     * it in 'cmd'.
-     */
-    XGetWindowProperty(display, XtWindow(toplevel), XA_WM_COMMAND,
-	    0L, 1000000L, False, XA_STRING, &actual_type, &actual_format,
-	    &nitems, &bytes_after, (unsigned char **)&cmd);
-    if (nitems == 0) {
-	XtError("Could not get initial XA_COMMAND property");
-    }
-    cmd_len = nitems * (actual_format / 8);
-
-    /*
-     * Now locate the hostname and port positional arguments, and
-     * remove them.  If they aren't the last two components of the
-     * command line, abort.
-     */
-    switch (argc) {
-    case 3:
-	remove_positional(port);
-	/* fall through */
-    case 2:
-	remove_positional(hostname);
-	break;
-    }
-}
-
-/* Handle a WM_SAVE_YOURSELF ICCM. */
-void
-save_yourself(void)
-{
-    int i;
-    char *c, *c2;
-    int len;
-
-    Replace(updated_command_string, NULL);
-
-    /* Copy the original command line into tmp_cmd. */
-    tmp_cmd = (char **) XtMalloc(sizeof(char *) * NWORDS);
-    tcs = 0;
-    i = 0;
-    c = cmd;
-    while (i < cmd_len) {
-	c = cmd + i;
-	tmp_cmd[tcs++] = XtNewString(c);
-	i += strlen(c);
-	i++;
-    }
-    tmp_cmd[tcs] = (char *) NULL;
-
-    /* Replace the first element with the program name. */
-    cmd_replace(0, programname);
-
-    /* Save options. */
-    save_xy();
-    save_icon();
-    save_keymap();
-    save_model();
-    save_efont();
-    save_keypad();
-    save_scrollbar();
-    save_toggles();
-    save_host();
-
-    /* Copy what's left into contiguous memory. */
-    len = 0;
-    for (i = 0; i < tcs; i++) {
-	if (tmp_cmd[i]) {
-	    len += strlen(tmp_cmd[i]) + 1;
-	}
-    }
-    c = XtMalloc(len);
-    c[0] = '\0';
-    c2 = c;
-    for (i = 0; i < tcs; i++) {
-	if (tmp_cmd[i]) {
-	    strcpy(c2, tmp_cmd[i]);
-	    c2 += strlen(c2) + 1;
-	    XtFree(tmp_cmd[i]);
-	}
-    }
-    Free(tmp_cmd);
-
-    /* Change the property. */
-    XChangeProperty(display, XtWindow(toplevel), XA_WM_COMMAND,
-	    XA_STRING, 8, PropModeReplace, (unsigned char *)c, len);
-
-    /* Save a readable copy of the command string for posterity. */
-    updated_command_string = c;
-    while (((c2 = strchr(c, '\0')) != NULL) &&
-	   (c2 - updated_command_string < len-1)) {
-	*c2 = ' ';
-	c = c2 + 1;
-    }
-}
-
-/* Support for x3270 profiles. */
-
 #define PROFILE_ENV	"X3270PRO"
 #define NO_PROFILE_ENV	"NOX3270PRO"
 #define RDB_ENV		"X3270RDB"
 #define DEFAULT_PROFILE	"~/.x3270pro"
-
-static char *xcmd;
-static int xargc;
-static char **xargv;
+#define SESSION_SUFFIX	".x3270"
 
 typedef struct scs {
     struct scs *next;
     char *name;
 } scs_t;
 scs_t *cc_list = NULL;
+
+/**
+ * @brief Checks if a pathname represents a session file.
+ *
+ * @param[in] path	Pathname
+ * @returns true if it is a session file
+ */
+bool
+is_session_file(const char *path)
+{
+    size_t sl = strlen(path);
+    size_t suffix_len = strlen(SESSION_SUFFIX);
+
+    return sl > suffix_len && !strcmp(path + sl - suffix_len, SESSION_SUFFIX);
+}
 
 void
 charset_list_changed(char *charset)
@@ -610,16 +108,23 @@ static void
 save_opt(FILE *f, const char *full_name, const char *opt_name,
 	const char *res_name, const char *value)
 {
-    fprintf(f, "! %s ", full_name);
+    fprintf(f, "! %s", full_name);
     if (opt_name != NULL) {
 	fprintf(f, " (%s)", opt_name);
     }
     fprintf(f, "\n%s.%s: %s\n", XtName(toplevel), res_name, value);
 }
 
-/* Save the current options settings in a profile. */
-bool
-save_options(char *n)
+/**
+ * @brief Save the current options settings in a profile/session file.
+ *        Updates the current profile if a new one is specified.
+ *
+ * @param[in] n	Pathname, or NULL for the current profile/session file
+ *
+ * @returns NULL for success, or an allocated error message
+ */
+char *
+save_options(const char *n)
 {
     FILE *f;
     bool exists = false;
@@ -627,28 +132,29 @@ save_options(char *n)
     toggle_index_t i;
     time_t clk;
     char *buf;
+    char *path;
     bool any_toggles = false;
 
-    if (n == NULL || *n == '\0') {
-	return false;
+    if (n == NULL || !n[0]) {
+	n = (profile_name != NULL)? profile_name: DEFAULT_PROFILE;
     }
 
     /* Open the file. */
-    n = do_subst(n, DS_VARS | DS_TILDE);
-    f = fopen(n, "r");
+    path = do_subst(n, DS_VARS | DS_TILDE);
+    f = fopen(path, "r");
     if (f != NULL) {
 	fclose(f);
 	exists = true;
     }
-    f = fopen(n, "a");
+    f = fopen(path, "a");
     if (f == NULL) {
-	popup_an_errno(errno, "Cannot open %s", n);
-	XtFree(n);
-	return false;
+	char *error = Asprintf("Cannot open %s: %s", scatv(path), strerror(errno));
+	XtFree(path);
+	return error;
     }
 
     /* Save the name. */
-    Replace(profile_name, n);
+    Replace(profile_name, path);
 
     /* Print the header. */
     clk = time((time_t *)0);
@@ -659,13 +165,21 @@ save_options(char *n)
     if (exists) {
 	fprintf(f, "! File updated %s by %s\n", ct, build);
     } else {
-	fprintf(f,
-"! x3270 profile\n\
+	if (is_session_file(path)) {
+	    /* It's a session file. */
+	    fprintf(f, "\
+! x3270 session file\n\
+! File created %s by %s\n", ct, build);
+	} else {
+	    /* It's a profile. */
+	    fprintf(f, "\
+! x3270 profile\n\
 ! File created %s by %s\n\
 ! This file overrides xrdb and .Xdefaults.\n\
 ! To skip reading this file, set %s in the environment.\n\
 !\n",
-		ct, build, NO_PROFILE_ENV);
+		    ct, build, NO_PROFILE_ENV);
+	}
     }
 
     /* Save most of the toggles. */
@@ -692,8 +206,7 @@ save_options(char *n)
 
     /* Save other menu-changeable options. */
     if (efont_changed) {
-	save_opt(f, "emulator font", OptEmulatorFont, ResEmulatorFont,
-		efontname);
+	save_opt(f, "emulator font", OptEmulatorFont, ResEmulatorFont, efontname);
     }
     if (model_changed) {
 	buf = Asprintf("%d", model_num);
@@ -701,9 +214,8 @@ save_options(char *n)
 	Free(buf);
     }
     if (oversize_changed) {
-	buf = Asprintf("%dx%d", ov_cols, ov_rows);
-	save_opt(f, "oversize", OptOversize, ResOversize, buf);
-	Free(buf);
+	save_opt(f, "oversize", OptOversize, ResOversize,
+		(ov_cols && ov_rows)? txAsprintf("%dx%d", ov_cols, ov_rows): "");
     }
     if (scheme_changed && xappres.color_scheme != NULL) {
 	save_opt(f, "color scheme", OptColorScheme, ResColorScheme,
@@ -721,134 +233,71 @@ save_options(char *n)
 	save_opt(f, "idle enabled", NULL, ResIdleCommandEnabled,
 		(idle_user_enabled == IDLE_PERM)?  ResTrue: ResFalse);
     }
+    if (scale_changed) {
+	buf = Asprintf("%u%%", screen_get_scale());
+	save_opt(f, "window scale", OptScale, ResScale, buf);
+	Free(buf);
+    }
 
     /* Done. */
     fclose(f);
 
-    return true;
+    vctrace(TC_INFRA, "saved changed options to %s\n", scatv(path));
+
+    return NULL;
 }
 
-/* Save a copy of the command-line options. */
-void
-save_args(int argc, char *argv[])
+/**
+ * @brief Append the contents of one named file to another open file.
+ *
+ * @param[in] from_name	Source file name
+ * @param[in] to_varbuf	Destination varbuf
+ *
+ * @returns true for success
+ */
+static bool
+append_file(const char *from_name, varbuf_t *to_varbuf)
 {
-    int i;
-    int len = 0;
+    FILE *from_file = fopen(from_name, "r");
+    if (from_file != NULL) {
+	char buf[1024];
+	size_t nr;
 
-    for (i = 0; i < argc; i++) {
-	len += strlen(argv[i]) + 1;
-    }
-    xcmd = XtMalloc(len + 1);
-    xargv = (char **)XtMalloc((argc + 1) * sizeof(char *));
-    len = 0;
-    for (i = 0; i < argc; i++) {
-	xargv[i] = xcmd + len;
-	strcpy(xcmd + len, argv[i]);
-	len += strlen(argv[i]) + 1;
-    }
-    xargv[i] = NULL;
-    *(xcmd + len) = '\0';
-    xargc = argc;
-}
-
-#if !defined(USE_APP_DEFAULTS) /*[*/
-#define DEF_NAME	"x3270"
-#define NLEN		(sizeof(DEF_NAME) - 1)
-#define DOT_NAME	DEF_NAME "."
-#define STAR_NAME	DEF_NAME "*"
-
-/* Substitute an alternate name in the fallback resource definitions. */
-static char *
-subst_name(unsigned char *fallbacks)
-{
-    char *tlname;
-    char *s, *t;
-    bool eol = true;
-    int nname = 0;
-    size_t nlen;
-    int flen;
-    char *new_fallbacks;
-
-    /* If the name is the same, do nothing. */
-    if (!strcmp((tlname = XtName(toplevel)), DEF_NAME)) {
-	return (char *)fallbacks;
-    }
-
-    /* Count the number of instances of "x3270" in the fallbacks. */
-    s = (char *)fallbacks;
-    while (*s) {
-	if (eol && (!strncmp(s, DOT_NAME, NLEN + 1) ||
-		    !strncmp(s, STAR_NAME, NLEN + 1))) {
-	    nname++;
-	    s += NLEN;
-	    eol = false;
-	} else if (*s == '\n') {
-	    eol = true;
-	} else {
-	    eol = false;
+	while ((nr = fread(buf, 1, sizeof(buf), from_file)) > 0) {
+	    vb_append(to_varbuf, buf, nr);
 	}
-	s++;
-    }
-    if (!nname) {
-	return (char *)fallbacks;
-    }
-
-    /* Allocate a buffer to do the substitution into. */
-    if ((nlen = strlen(tlname)) > NLEN) {
-	flen = strlen((char *)fallbacks) + ((nlen - NLEN) * nname) + 1;
+	fclose(from_file);
+	vb_appends(to_varbuf, "\n");
+	return true;
     } else {
-	flen = strlen((char *)fallbacks) - ((NLEN - nlen) * nname) + 1;
+	return false;
     }
-    new_fallbacks = Malloc(flen);
-
-    /* Substitute. */
-    s = (char *)fallbacks;
-    t = new_fallbacks;
-    while (*s) {
-	if (eol && (!strncmp(s, DOT_NAME, NLEN + 1) ||
-		    !strncmp(s, STAR_NAME, NLEN + 1))) {
-	    strcpy(t, tlname);
-	    t += nlen;
-	    s += NLEN;
-	    eol = false;
-	} else if (*s == '\n') {
-	    eol = true;
-	} else {
-	    eol = false;
-	}
-	*t++ = *s++;
-    }
-    *t = '\0';
-    return new_fallbacks;
 }
-#endif /*]*/
 
-/* Merge in the options settings from a profile. */
-void
-merge_profile(XrmDatabase *d, char *session, bool mono)
+/**
+ * @brief Generate fallback resources, incorporating the user's ~/.xrd or session file.
+ *
+ * @param[in] session	Session file name, or NULL
+ * @param[in] mono	True if in monochrome mode
+ *
+ * @returns app-defaults
+ */
+String *
+generate_fallbacks(char *session, bool mono)
 {
-    const char *fname;
-    char *env_resources;
-    XrmDatabase dd;
+    varbuf_t r;
 
-#if !defined(USE_APP_DEFAULTS) /*[*/
+    vb_init(&r);
+
     /* Start with the fallbacks. */
-    dd = XrmGetStringDatabase(subst_name(common_fallbacks));
-    if (dd == NULL) {
-	XtError("Can't parse common fallbacks");
-    }
-    XrmMergeDatabases(dd, d);
-    dd = XrmGetStringDatabase(subst_name(mono? mono_fallbacks:
-					       color_fallbacks));
-    if (dd == NULL) {
-	XtError("Can't parse mono/color fallbacks");
-    }
-    XrmMergeDatabases(dd, d);
-#endif /*]*/
+    vb_appendf(&r, "%s\n", common_fallbacks);
+    vb_appendf(&r, "%s\n", mono? mono_fallbacks: color_fallbacks);
 
     if (session == NULL && getenv(NO_PROFILE_ENV) != NULL) {
 	profile_name = do_subst(DEFAULT_PROFILE, DS_VARS | DS_TILDE);
     } else {
+	const char *fname;
+
 	/* Open the file. */
 	if (session != NULL) {
 	    fname = session;
@@ -860,74 +309,60 @@ merge_profile(XrmDatabase *d, char *session, bool mono)
 	}
 	profile_name = do_subst(fname, DS_VARS | DS_TILDE);
 
-	/* Create a resource database from the file. */
-	dd = XrmGetFileDatabase(profile_name);
-	if (dd != NULL) {
-	    /* Merge in the profile options. */
-	    XrmMergeDatabases(dd, d);
-	} else if (session != NULL) {
+	/* Append it. */
+	if (!append_file(profile_name, &r) && session != NULL) {
 	    Error("Session file not found");
 	}
     }
 
     /* See if there are any environment resources. */
-    env_resources = getenv(RDB_ENV);
+    char *env_resources = getenv(RDB_ENV);
     if (env_resources != NULL) {
-	dd = XrmGetStringDatabase(env_resources);
-	if (dd != NULL) {
-	    XrmMergeDatabases(dd, d);
+	(void) append_file(env_resources, &r);
+    }
+
+    /* Convert the resources to strings. */
+    char *s = vb_consume(&r);
+    int nlines = 0;
+    String *ret = NULL;
+    char *token;
+    bool line_continue = false;
+    char *building_line = NULL;
+    while ((token = strtok(s, "\n")) != NULL) {
+	s = NULL;
+	while (*token && isspace(*token)) {
+	    token++;
+	}
+	if (!*token || (!line_continue && *token == '!')) {
+	    continue;
+	}
+	if (line_continue) {
+	    char *new = Asprintf("%s%s", building_line, token);
+	    Replace(building_line, new);
+	    token = building_line;
+	    line_continue = false;
+	}
+	if (token[strlen(token) - 1] == '\\') {
+	    token[strlen(token) - 1] = '\0';
+	    Replace(building_line, NewString(token));
+	    line_continue = true;
+	} else {
+	    ret = Realloc(ret, ++nlines * sizeof(String));
+	    ret[nlines - 1] = token;
 	}
     }
-
-    /* Merge the saved command-line options back on top of those. */
-    dd = NULL;
-    XrmParseCommand(&dd, options, num_options, programname, &xargc, xargv);
-    XrmMergeDatabases(dd, d);
-
-    /* Free the saved command-line options. */
-    XtFree(xcmd);
-    xcmd = NULL;
-    Replace(xargv, NULL);
-}
-
-bool
-read_resource_file(const char *filename, bool fatal)
-{
-    XrmDatabase dd, rdb;
-
-    dd = XrmGetFileDatabase(filename);
-    if (dd == NULL) {
-	return false;
+    if (line_continue) {
+	ret = Realloc(ret, ++nlines * sizeof(String));
+	ret[nlines - 1] = token;
     }
+    ret = Realloc(ret, ++nlines * sizeof(String));
+    ret[nlines - 1] = NULL;
 
-    rdb = XtDatabase(display);
-    XrmMergeDatabases(dd, &rdb);
-    return true;
-}
-
-/*
- * Safe routine for querying window attributes
- */
-static int
-dummy_error_handler(Display *d _is_unused, XErrorEvent *e _is_unused)
-{
-    return 0;
-}
-
-static Status
-x_get_window_attributes(Window w, XWindowAttributes *wa)
-{
-    XErrorHandler old_handler;
-    Status s;
-
-    old_handler = XSetErrorHandler(dummy_error_handler);
-
-    s = XGetWindowAttributes(display, w, wa);
-    if (!s) {
-	fprintf(stderr, "Error: querying bad window 0x%lx\n", w);
+#if defined(MERGE_DEBUG) /*[*/
+    for (int i = 0; ret[i] != NULL; i++) {
+	printf("%d: %s\n", i, ret[i]);
     }
+#endif /*]*/
 
-    XSetErrorHandler(old_handler);
-
-    return s;
+    return ret;
 }

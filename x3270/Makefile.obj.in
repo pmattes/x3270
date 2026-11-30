@@ -46,7 +46,7 @@ FONTS = 3270-12.pcf.gz 3270-12b.pcf.gz 3270-20.pcf.gz 3270-20b.pcf.gz \
 ICONS = x3270-192x192.png x3270-256x256.png x3270-48x48.png \
 	x3270-512x512.png x3270-96x96.png
 
-all: x3270 x3270a x3270.desktop $(FONTS) fonts.dir $(ICONS) dryrun
+all: x3270 x3270a x3270.desktop $(FONTS) fonts.dir fonts.alias $(ICONS) dryrun
 
 LIBDIR = @libdir@
 prefix = @prefix@
@@ -91,6 +91,9 @@ x3270: $(OBJS1) $(DEP3270) $(DEP3270I) $(DEP32XX) $(DEP3270STUBS)
 fonts.dir: $(FONTS)
 	mkfontdir .
 
+fonts.alias: fonts.alias.in
+	cp $< $@
+
 %.png: %.png.in
 	cp $< $@
 
@@ -124,6 +127,12 @@ install::
 	mkfontdir $(DESTDIR)$(CIFONTDIR)
 	chmod u=rwx,go=rx $(DESTDIR)$(CIFONTDIR)
 	chmod a=r $(DESTDIR)$(CIFONTDIR)/fonts.dir
+	if [ -f $(DESTDIR)$(CIFONTDIR)/fonts.alias ]; \
+	then	chmod u+w $(DESTDIR)$(CIFONTDIR)/fonts.alias; \
+		cat fonts.alias >>$(DESTDIR)$(CIFONTDIR)/fonts.alias; \
+		chmod u-w $(DESTDIR)$(CIFONTDIR)/fonts.alias; \
+	else	$(INSTALL_DATA) fonts.alias $(DESTDIR)$(CIFONTDIR)/fonts.alias; \
+	fi
 install::
 	if [ -d $(DESTDIR)$(ICONDIR) ]; \
 	then	for icon in $(ICONS); \

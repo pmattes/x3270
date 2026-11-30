@@ -49,8 +49,10 @@
 #include "objects.h"
 #include "resources.h"
 
+#include "dialog.h"
 #include "host.h"
 #include "keymap.h"
+#include "km_expand.h"
 #include "kybd.h"
 #include "popups.h"
 #include "screen.h"
@@ -78,7 +80,7 @@ static bool last_3270 = false;
 
 static void setup_keymaps(const char *km, bool do_popup);
 static void add_keymap(const char *name, bool do_popup);
-static void add_trans(const char *name, char *translations, char *pathname,
+static void add_trans(const char *name, const char *translations, char *pathname,
     bool is_from_server);
 static char *get_file_keymap(const char *name, char **pathp);
 static void keymap_3270_mode(bool);
@@ -91,7 +93,7 @@ static enum { SORT_EVENT, SORT_KEYMAP, SORT_ACTION } sort = SORT_KEYMAP;
 
 static bool km_isup = false;
 static bool km_exists = false;
-static Widget km_shell, sort_event, sort_keymap, sort_byaction, text;
+static Widget km_shell, sort_event, sort_keymap, sort_byaction, text, text_source;
 static char km_file[128];
 static void create_text(void);
 static void km_up(Widget w, XtPointer client_data, XtPointer call_data);
@@ -114,6 +116,34 @@ static void km_regen(void);
 char *current_keymap = NULL;
 
 /**
+ * @brief Callback for rescaling.
+ *
+ * @param[in] value     Unused
+ */
+static void
+keymap_rescale(bool value _is_unused)
+{
+    if (km_shell != NULL) {
+	bool was_up = km_isup;
+	Position x, y;
+	if (was_up) {
+	    XtVaGetValues(km_shell, XtNx, &x, XtNy, &y, NULL);
+	}
+        XtDestroyWidget(km_shell);
+        km_shell = NULL;
+	text_source = NULL;
+
+	km_exists = false;
+	km_isup = false;
+
+	if (was_up) {
+	    do_keymap_display(NULL, NULL, NULL);
+	    XtVaSetValues(km_shell, XtNx, x, XtNy, y, NULL);
+	}
+    }
+}
+
+/**
  * Keymap module registration.
  */
 void
@@ -121,6 +151,7 @@ keymap_register(void)
 {
     register_schange(ST_3270_MODE, keymap_3270_mode);
     register_schange(ST_CONNECT, keymap_3270_mode);
+    register_schange(ST_RESCALE, keymap_rescale);
 }
 
 /* Keymap initialization. */
@@ -341,7 +372,9 @@ add_keymap(const char *name, bool do_popup)
 	    translations_3270 != NULL) {
 	any++;
 	if (translations != NULL) {
-	    add_trans(name, translations, path, is_from_server);
+	    add_trans(name,
+		    !strcmp(name, "base")? km_expand(translations, numlock_modifier()): translations,
+		    path, is_from_server);
 	}
 	if (IN_NVT && translations_nvt != NULL) {
 	    add_trans(buf_nvt, translations_nvt, path_nvt, is_from_server);
@@ -370,7 +403,9 @@ add_keymap(const char *name, bool do_popup)
 	    any++;
 	}
 	if (translations != NULL) {
-	    add_trans(name, translations, NULL, is_from_server);
+	    add_trans(name,
+		    !strcmp(name, "base")? km_expand(translations, numlock_modifier()): translations,
+		    NULL, is_from_server);
 	}
 	if (IN_NVT && translations_nvt != NULL) {
 	    add_trans(buf_nvt + strlen(ResKeymap) + 1, translations_nvt, NULL,
@@ -424,7 +459,7 @@ add_keymap(const char *name, bool do_popup)
  * Add a single keymap name and translation to the translation list.
  */
 static void
-add_trans(const char *name, char *translations, char *path_name,
+add_trans(const char *name, const char *translations, char *path_name,
 	bool is_from_server)
 {
     struct trans_list *t;
@@ -445,8 +480,8 @@ add_trans(const char *name, char *translations, char *path_name,
  */
 
 /* Find the first unquoted newline an an action list. */
-static char *
-unquoted_newline(char *s)
+static const char *
+unquoted_newline(const char *s)
 {
     bool bs = false;
     enum { UQ_BASE, UQ_PLIST, UQ_Q } state = UQ_BASE;
@@ -488,9 +523,10 @@ unquoted_newline(char *s)
 
 /* Expand a translation table with keymap tracing calls. */
 static char *
-expand_table(const char *name, char *table)
+expand_table(const char *name, const char *table)
 {
-    char *cm, *t0, *t, *s;
+    const char *cm, *s;
+    char *t0, *t;
     int nlines = 1;
 
     if (table == NULL) {
@@ -613,7 +649,7 @@ PA_End_xaction(Widget w _is_unused, XEvent *event _is_unused,
  * Translation table cache.
  */
 XtTranslations
-lookup_tt(const char *name, char *table)
+lookup_tt(const char *name, const char *table)
 {
     struct tt_cache {
 	char *name;
@@ -778,7 +814,7 @@ do_keymap_display(Widget w _is_unused, XtPointer userdata _is_unused,
 	    (XtPointer) CenterP);
     XtAddCallback(km_shell, XtNpopupCallback, km_up, NULL);
     XtAddCallback(km_shell, XtNpopdownCallback, km_down, NULL);
-    XtOverrideTranslations(km_shell, common_translations(true));
+    XtOverrideTranslations(km_shell, common_translations());
 
     /* Create a form in the popup. */
     form = XtVaCreateManagedWidget(ObjDialog, formWidgetClass, km_shell,
@@ -847,7 +883,6 @@ create_text(void)
 {
     String s;
     FILE *f;
-    static Widget source = NULL;
 
     /* Ready a file. */
     snprintf(km_file, sizeof(km_file), "/tmp/km.%u", (unsigned)getpid());
@@ -861,15 +896,15 @@ create_text(void)
     format_xlations(s, f);
     XtFree(s);
     fclose(f);
-    if (source != NULL) {
-	XtVaSetValues(source, XtNstring, km_file, NULL);
+    if (text_source != NULL) {
+	XtVaSetValues(text_source, XtNstring, km_file, NULL);
     } else {
-	source = XtVaCreateWidget("source", asciiSrcObjectClass, text,
+	text_source = XtVaCreateWidget("source", asciiSrcObjectClass, text,
 		XtNtype, XawAsciiFile,
 		XtNstring, km_file,
 		XtNeditType, XawtextRead,
 		NULL);
-	XawTextSetSource(text, source, (XawTextPosition)0);
+	XawTextSetSource(text, text_source, (XawTextPosition)0);
 
 	register_schange(ST_EXITING, remove_keymap_file);
     }

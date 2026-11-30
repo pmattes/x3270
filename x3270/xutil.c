@@ -253,7 +253,9 @@ AddTimeOut(unsigned long msec, tofn_t fn)
      * buffer and allow other I/Os (and other timeouts) to happen. So we turn them into 1-interval
      * timeouts, which makes things slower overall, but fairer.
      *
-     * We could consider turning these into WorkProcs instead.
+     * We could consider turning these into WorkProcs instead, but that leads to stalls. Xt does not
+     * consider WorkProcs as events, so running them does not cause it to return from
+     * XtAppProcessEvent() and run my infra code.
      */
     torec->id = XtAppAddTimeOut(appcontext, msec? msec: 1, to_fn, NULL);
 

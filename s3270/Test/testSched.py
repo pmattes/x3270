@@ -122,13 +122,22 @@ class TestS3270Sched(cti):
     def test_s3270_scheduler_both(self):
         self.s3270_scheduler_test(http=True, scriptport=True, nthreads=128, script1go=True)
 
-    def blast_s3270(self, b: threading.Barrier, port: int, query: str, count: int):
-        '''Blast s3270 with 10000 queries in one segment'''
+    def blast_s3270(self, b: threading.Barrier, port: int, query: str, count: int, tracefile: str):
+        '''Blast s3270 with a large number of queries in one segment'''
         payload = (f'set {query}\n' * count).encode('utf8')
         with socket.create_connection(('127.0.0.1', port)) as sock:
             b.wait()
             sock.sendall(payload)
-            time.sleep(7)
+            secs = 0
+            while True:
+                with open(tracefile, 'r') as f:
+                    lines = f.read().splitlines()
+                filtered = [line for line in lines if f'script -> Set({query})' in line]
+                if len(filtered) == count:
+                    break
+                time.sleep(1)
+                secs += 1
+                self.assertLess(secs, 20, f'blast {query} did not see the expected number of runs')
 
     def check_pairs(self, items: list[str], a: str, b: str) -> float:
         '''Check how many pairs in a sequence are a followed by b'''
@@ -156,7 +165,7 @@ class TestS3270Sched(cti):
         barrier = threading.Barrier(2)
         count = 2000 if 'VALGRIND' in os.environ else 10000
         for i in range(2):
-            t = threading.Thread(target=self.blast_s3270, args=[barrier, sport, 'unlockDelayMs' if i == 0 else 'oerrLock', count])
+            t = threading.Thread(target=self.blast_s3270, args=[barrier, sport, 'unlockDelayMs' if i == 0 else 'oerrLock', count, tracefile])
             threads.append(t)
         for t in threads:
             t.start()

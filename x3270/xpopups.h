@@ -32,6 +32,8 @@
  *		x3270-specific global declarations for popups.c.
  */
 
+#include "dialog.h"
+
 /* window placement enumeration */
 enum placement { Center, Bottom, Left, Right, InsideRight };
 extern enum placement *CenterP;
@@ -43,17 +45,21 @@ extern enum placement *InsideRightP;
 /* form input editing enumeration */
 enum form_type { FORM_NO_WHITE, FORM_NO_CC, FORM_AS_IS };
 
-XtTranslations common_translations(bool include_wm_protocols);
+XtTranslations common_translations(void);
+typedef struct fctx *fctx_t;
 Widget create_form_popup(const char *name, XtCallbackProc callback,
-	XtCallbackProc callback2, enum form_type form_type);
+	XtCallbackProc callback2, enum form_type form_type, fctx_t *fp);
+bool form_popped_up(fctx_t f);
+dctx_t form_dctx(fctx_t f);
 void error_init(void);
 void error_popup_init(void);
 bool error_popup_visible(void);
 void error_popup_resume(void);
 Widget error_shell(void);
+Widget find_dialog(const char *name);
 void info_popup_init(void);
-void PA_confirm_xaction(Widget w, XEvent *event, String *params,
-	Cardinal *num_params);
+void PA_confirm_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params);
+void PA_cancel_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params);
 void place_popup(Widget w, XtPointer client_data, XtPointer call_data);
 void move_popup(Widget w, XtPointer client_data, XtPointer call_data);
 extern void popup_a_transient_error(const char *buf, Widget w);

@@ -52,7 +52,7 @@ extern struct trans_list *temp_keymaps;
 
 void do_keymap_display(Widget w, XtPointer userdata, XtPointer calldata);
 void keymap_init(const char *km, bool interactive);
-XtTranslations lookup_tt(const char *name, char *table);
+XtTranslations lookup_tt(const char *name, const char *table);
 void PA_End_xaction(Widget w, XEvent *event, String *params,
 	Cardinal *num_params);
 void PA_KeymapTrace_xaction(Widget w, XEvent *event, String *params,

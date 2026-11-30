@@ -42,21 +42,21 @@ import x3270.Test.vfb as vfb
 class TestX3270Sched(cti):
 
     def blast_x3270(self, b: threading.Barrier, port: int, query: str, count: int, tracefile: str):
-        '''Blast x3270 with 10000 queries in one segment'''
+        '''Blast x3270 with a large number of queries in one segment'''
         payload = (f'set {query}\n' * count).encode('utf8')
         with socket.create_connection(('127.0.0.1', port)) as sock:
             b.wait()
             sock.sendall(payload)
-            size = os.path.getsize(tracefile)
             secs = 0
             while True:
+                with open(tracefile, 'r') as f:
+                    lines = f.read().splitlines()
+                filtered = [line for line in lines if f'script -> Set({query})' in line]
+                if len(filtered) == count:
+                    break
                 time.sleep(1)
                 secs += 1
-                new_size = os.path.getsize(tracefile)
-                if new_size == size:
-                    break
-                size = new_size
-                self.assertLess(secs, 20)
+                self.assertLess(secs, 20, f'blast {query} did not see the expected number of runs')
 
     def check_pairs(self, items: list[str], a: str, b: str) -> float:
         '''Check how many pairs in a sequence are a followed by b'''
@@ -94,6 +94,7 @@ class TestX3270Sched(cti):
             # Wait for the threads to exit.
             for t in threads:
                 t.join(timeout=25)
+                self.assertFalse(t.is_alive(), 'Blast thread did not terminate')
 
             # Wait for the process to exit successfully.
             with socket.socket() as s:

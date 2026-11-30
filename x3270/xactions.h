@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1995-2009, 2015 Paul Mattes.
+ * Copyright (c) 1995-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -42,3 +42,4 @@ const char *action_name(XtActionProc action);
 int xcheck_usage(XtActionProc action, Cardinal nargs, Cardinal nargs_min,
 	Cardinal nargs_max);
 bool event_is_meta(int state);
+const char *numlock_modifier(void);

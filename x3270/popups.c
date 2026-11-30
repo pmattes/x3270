@@ -47,6 +47,7 @@
 #include "appres.h"
 
 #include "actions.h"
+#include "dialog.h"
 #include "host.h"
 #include "names.h"
 #include "popups.h" /* must come before child_popups.h */
@@ -55,6 +56,7 @@
 #include "screen.h"
 #include "task.h"
 #include "trace.h"
+#include "txa.h"
 #include "utils.h"
 #include "xio.h"
 #include "xmenubar.h"
@@ -200,6 +202,12 @@ popup_popup(Widget shell, XtGrabKind grab)
 {
     XtPopup(shell, grab);
     XSetWMProtocols(display, XtWindow(shell), &a_delete_me, 1);
+
+    Widget w = XtNameToWidget(shell, txAsprintf("%s.%s", ObjDialog, XtNvalue));
+    if (w != NULL) {
+	XawTextPosition end = XawTextLastPosition(w);
+	XawTextSetInsertionPoint(w, end);
+    }
 }
 
 static enum placement CenterD = Center;
@@ -725,6 +733,32 @@ PA_confirm_xaction(Widget w, XEvent *event, String *params,
     XtCallActionProc(w2, "unset", event, params, *num_params);
 }
 
+/* Action called when "Escape" is pressed in data entry popup */
+void
+PA_cancel_xaction(Widget w, XEvent *event, String *params,
+	Cardinal *num_params)
+{
+    Widget w2;
+
+    /* Find the Confirm or Okay button */
+    w2 = XtNameToWidget(XtParent(w), ObjCancelButton);
+    if (w2 == NULL) {
+	w2 = XtNameToWidget(XtParent(w), ObjCancelButton);
+    }
+    if (w2 == NULL) {
+	w2 = XtNameToWidget(w, ObjCancelButton);
+    }
+    if (w2 == NULL) {
+	xs_warning("confirm: cannot find %s", ObjCancelButton);
+	return;
+    }
+
+    /* Call its "notify" event */
+    XtCallActionProc(w2, "set", event, params, *num_params);
+    XtCallActionProc(w2, "notify", event, params, *num_params);
+    XtCallActionProc(w2, "unset", event, params, *num_params);
+}
+
 /* Callback for "Cancel" button in data entry popup */
 static void
 cancel_button_callback(Widget w _is_unused, XtPointer client_data,
@@ -812,21 +846,7 @@ popup_dialog_callback(Widget w, XtPointer client_data,
     called_back = false;
 }
 
-#define WM_PROTOCOLS_TRANSLATIONS \
-"<Message>WM_PROTOCOLS: PA-WMProtocols()"
-#define SHIFT_TRANSLATIONS \
-"<KeyPress>Shift_L:      PA-Shift()\n\
-<KeyRelease>Shift_L:    PA-Shift()\n\
-<KeyPress>Shift_R:      PA-Shift()\n\
-<KeyRelease>Shift_R:    PA-Shift()\n\
-<KeyPress>Meta_L:       PA-Shift()\n\
-<KeyRelease>Meta_L:     PA-Shift()\n\
-<KeyPress>Meta_R:       PA-Shift()\n\
-<KeyRelease>Meta_R:     PA-Shift()\n\
-<KeyPress>Alt_L:        PA-Shift()\n\
-<KeyRelease>Alt_L:      PA-Shift()\n\
-<KeyPress>Alt_R:        PA-Shift()\n\
-<KeyRelease>Alt_R:      PA-Shift()"
+#define WM_PROTOCOLS_TRANSLATIONS "<Message>WM_PROTOCOLS: PA-WMProtocols()"
 
 /*
  * Return the common translations for pop-ups.
@@ -834,51 +854,143 @@ popup_dialog_callback(Widget w, XtPointer client_data,
  * handle Shift, Meta and Alt, to ensure that the OIA is updated correctly.
  */
 XtTranslations
-common_translations(bool with_wm_protocols)
+common_translations(void)
 {
-    static XtTranslations compiled_translations[2] = { NULL, NULL};
+    static XtTranslations compiled_translations = NULL;
 
-    if (compiled_translations[with_wm_protocols] == NULL) {
-	compiled_translations[with_wm_protocols] = XtParseTranslationTable(
-		with_wm_protocols? WM_PROTOCOLS_TRANSLATIONS "\n" SHIFT_TRANSLATIONS:
-		SHIFT_TRANSLATIONS);
+    if (compiled_translations == NULL) {
+	compiled_translations = XtParseTranslationTable(WM_PROTOCOLS_TRANSLATIONS);
     }
-    return compiled_translations[with_wm_protocols];
+    return compiled_translations;
 }
 
-/* Create a simple data entry popup */
+/**
+ * @brief Translate a dialog basename to its real name.
+ *
+ * @param[in] basename	Base name
+ *
+ * @returns Full name
+ */
+static const char *
+dialog_name(const char *basename)
+{
+    char *widgetname = Asprintf("%sPopup", basename);
+    if (isupper((unsigned char)widgetname[0])) {
+        widgetname[0] = tolower((unsigned char)widgetname[0]);
+    }
+    return txdFree(widgetname);
+}
+
+/* Form context. */
+struct fctx {
+    struct fctx *next;
+    Widget w;
+    dctx_t dctx;
+    fctx_t *client_fctxp;
+    bool popped_up;
+};
+static struct fctx *fctx_list = NULL;
+
+/**
+ * @brief A simple data entry popup popped up.
+ *
+ * @param[in] w			Shell widget
+ * @param[in] client_data	fctx
+ * @param[in] call_data		Unused
+ */
+static void
+form_popup(Widget w, XtPointer client_data _is_unused, XtPointer call_data _is_unused)
+{
+    struct fctx *fctx = (struct fctx *)client_data;
+    fctx->popped_up = true;
+}
+
+/**
+ * @brief A simple data entry popup popped down.
+ *
+ * @param[in] w			Shell widget
+ * @param[in] client_data	fctx
+ * @param[in] call_data		Unused
+ */
+static void
+form_popdown(Widget w, XtPointer client_data _is_unused, XtPointer call_data _is_unused)
+{
+    struct fctx *fctx = (struct fctx *)client_data;
+    fctx->popped_up = false;
+}
+
+/**
+ * @brief A simple data entry popup is being destroyed.
+ *
+ * @param[in] w			Shell widget
+ * @param[in] client_data	Unused
+ * @param[in] call_data		Unused
+ */
+static void
+form_destroy(Widget w, XtPointer client_data _is_unused, XtPointer call_data _is_unused)
+{
+    /* Free the fctx. */
+    struct fctx *prev = NULL;
+    struct fctx *f;
+    for (f = fctx_list; f != NULL; f = f->next) {
+	if (f->w == w) {
+	    break;
+	}
+	prev = f;
+    }
+    if (f != NULL) {
+	/* Wipe out the client's pointer. */
+	*f->client_fctxp = NULL;
+
+	/* Unlink and free. */
+	if (prev != NULL) {
+	    prev->next = f->next;
+	} else {
+	    fctx_list = f->next;
+	}
+	XtFree((XtPointer)f);
+    }
+}
+
+/* Create a simple transient data entry popup. */
 Widget
 create_form_popup(const char *name, XtCallbackProc callback,
-	XtCallbackProc callback2, enum form_type form_type)
+	XtCallbackProc callback2, enum form_type form_type, fctx_t *fp)
 {
-    char *widgetname;
-    Widget shell;
-    Widget dialog;
     Widget w;
-    Dimension width;
 
     /* Create the popup shell */
-
-    widgetname = Asprintf("%sPopup", name);
-    if (isupper((unsigned char)widgetname[0])) {
-	widgetname[0] = tolower((unsigned char)widgetname[0]);
-    }
-    shell = XtVaCreatePopupShell(
-	    widgetname, transientShellWidgetClass, toplevel,
+    Widget shell = XtVaCreatePopupShell(
+	    dialog_name(name), transientShellWidgetClass, toplevel,
+	    XtNtransientFor, toplevel,
 	    NULL);
-    XtFree(widgetname);
-    XtAddCallback(shell, XtNpopupCallback, place_popup, (XtPointer)CenterP);
+
+    struct fctx *fctx = NULL;
+    if (fp != NULL) {
+	fctx = (struct fctx *)XtCalloc(1, sizeof(struct fctx));
+	*fp = fctx;
+	fctx->w = shell; 
+	fctx->client_fctxp = fp;
+	fctx->next = fctx_list;
+	fctx_list = fctx;
+	XtAddCallback(shell, XtNpopupCallback, form_popup, (XtPointer)fctx);
+	XtAddCallback(shell, XtNpopdownCallback, form_popdown, (XtPointer)fctx);
+	XtAddCallback(shell, XtNdestroyCallback, form_destroy, NULL);
+    }
 
     /* Set some common translations. */
-    XtOverrideTranslations(shell, common_translations(true));
+    XtOverrideTranslations(shell, common_translations());
 
     /* Create a dialog in the popup */
-
-    dialog = XtVaCreateManagedWidget(
+    Widget dialog = XtVaCreateManagedWidget(
 	    ObjDialog, dialogWidgetClass, shell,
 	    XtNvalue, "",
 	    NULL);
-    XtVaSetValues(XtNameToWidget(dialog, XtNlabel), NULL);
+
+    /* Set up the dialog context. */
+    if (fctx != NULL) {
+	dialog_alloc(shell, dialog, &fctx->dctx);
+    }
 
     /* Add "Confirm" and "Cancel" buttons to the dialog */
     w = XtVaCreateManagedWidget(
@@ -896,31 +1008,76 @@ create_form_popup(const char *name, XtCallbackProc callback,
 	    NULL);
     XtAddCallback(w, XtNcallback, cancel_button_callback, (XtPointer)shell);
 
-    if (form_type == FORM_AS_IS) {
-	return shell;
-    }
-
     /* Modify the translations for the objects in the dialog */
-
     w = XtNameToWidget(dialog, XtNvalue);
     if (w == NULL) {
 	xs_warning("Cannot find \"%s\" in dialog", XtNvalue);
+	return shell;
+    }
+
+    /* Add the value widget to the dialog context. */
+    if (fctx != NULL) {
+	dialog_register_sensitivity(fctx->dctx, w,
+		NULL, false,
+		NULL, false,
+		NULL, false);
     }
 
     /* Modify the width of the value. */
+    Dimension width;
     XtVaGetValues(w, XtNwidth, &width, NULL);
     XtVaSetValues(w, XtNwidth, rescale(width), NULL);
 
     /* Set a callback for text modifications */
-    w = XawTextGetSource(w);
-    if (w == NULL) {
-	XtWarning("Cannot find text source in dialog");
-    } else {
-	XtAddCallback(w, XtNcallback, popup_dialog_callback,
-		&forms[(int)form_type]);
+    if (form_type != FORM_AS_IS) {
+	w = XawTextGetSource(w);
+	if (w == NULL) {
+	    XtWarning("Cannot find text source in dialog");
+	} else {
+	    XtAddCallback(w, XtNcallback, popup_dialog_callback, &forms[(int)form_type]);
+	}
     }
 
     return shell;
+}
+
+/**
+ * @brief Returns pop-up status.
+ *
+ * @param[in] f		Form context
+ *
+ * @returns true if the form is popped up
+ */
+bool
+form_popped_up(fctx_t f)
+{
+    return f? f->popped_up: false;
+}
+
+/**
+ * @brief Returns dialog status.
+ *
+ * @param[in] f		Form context
+ *
+ * @returns dialog status
+ */
+dctx_t
+form_dctx(fctx_t f)
+{
+    return f? f->dctx: NULL;
+}
+
+/**
+ * @brief Find a dialog shell by name.
+ *
+ * @param[in] name	Dialog name
+ *
+ * @returns Dialog shell widget, or NULL.
+ */
+Widget
+find_dialog(const char *name)
+{
+    return XtNameToWidget(toplevel, dialog_name(name));
 }
 
 /*
@@ -1060,13 +1217,16 @@ rop_init(struct rop *rop)
 
     rop->shell = XtVaCreatePopupShell(
 	    rop->name, transientShellWidgetClass, toplevel,
+	    XtNtransientFor, toplevel,
 	    NULL);
+#if 0
     XtAddCallback(rop->shell, XtNpopupCallback, place_popup,
 	    (XtPointer)CenterP);
+#endif
     XtAddCallback(rop->shell, XtNpopdownCallback, rop_popdown, rop);
 
     /* Set some common translations. */
-    XtOverrideTranslations(rop->shell, common_translations(true));
+    XtOverrideTranslations(rop->shell, common_translations());
 
     /* Create a dialog in the popup */
     rop->form = XtVaCreateManagedWidget(
@@ -1168,6 +1328,14 @@ stop_trying(void)
     popdown_an_error();
 }
 
+/* Redirect an error pop-up to stderr. */
+static void
+ut_stderr_popup(const char *s)
+{
+    size_t sl = strlen(s);
+    fprintf(stderr, "[error] %s%s", s, sl && s[sl - 1] == '\n'? "": "\n");
+}
+
 /* Pop up an error dialog. */
 bool
 glue_gui_error(pae_t type, const char *s)
@@ -1181,14 +1349,22 @@ glue_gui_error(pae_t type, const char *s)
 	return true;
     }
 
+    /* The error pop-up might have been destroyed by a rescale. */
+    if (error_popup.shell == NULL) {
+	rop_init(&error_popup);
+    }
+
     /* Pop up a dialog with a possible retry button. */
     if (type == ET_CONNECT) {
 	t = Asprintf("Connection failed%s:\n%s",
 		host_retry_mode? ", retrying": "", s);
     }
-    popup_rop(&error_popup,
-	    (host_retry_mode && !appres.secure)? stop_trying: NULL,
-	    (t != NULL)? t: s, NULL);
+    void (*abort_fn)(void) = (host_retry_mode && !appres.secure)? stop_trying: NULL;
+    if (!ut_getenv("X3270ERRSTDERR")) {
+	popup_rop(&error_popup, abort_fn, (t != NULL)? t: s, NULL);
+    } else {
+	ut_stderr_popup(t? t: s);
+    }
     if (t != NULL) {
 	Free(t);
     }
@@ -1412,13 +1588,55 @@ popups_move(void)
 void
 popup_a_transient_error(const char *buf, Widget w)
 {
-    popup_rop(&error_popup, NULL, buf, w);
+    if (!ut_getenv("X3270ERRSTDERR")) {
+	popup_rop(&error_popup, NULL, buf, w);
+    } else {
+	ut_stderr_popup(buf);
+    }
 }
 
 Widget
 error_shell(void)
 {
     return error_popup.shell;
+}
+
+/**
+ * @brief Reinitialize a read-only pop-up.
+ *
+ * @param[in,out] rop	Read-only pop-up.
+ */
+static void
+reinit_rop(struct rop *rop)
+{
+    if (rop->shell != NULL) {
+	String label = NULL;
+	XtVaGetValues(rop->form, XtNlabel, &label, NULL);
+	if (label != NULL) {
+	    label = NewString(label);
+	}
+	XtDestroyWidget(rop->shell);
+	rop->shell = NULL;
+	rop_init(rop);
+	XtVaSetValues(rop->form, XtNlabel, label, NULL);
+	Free(label);
+    }
+}
+
+/**
+ * @brief Handle screen rescaling.
+ *
+ * @param[in] value	Unused
+ */
+static void
+popups_rescale(bool value _is_unused)
+{
+    reinit_rop(&error_popup);
+    reinit_rop(&info_popup);
+    reinit_rop(&printer_error_popup);
+    reinit_rop(&printer_info_popup);
+    reinit_rop(&child_error_popup);
+    reinit_rop(&child_info_popup);
 }
 
 /**
@@ -1429,4 +1647,5 @@ popups_register(void)
 {
     /* Register for status change notifications. */
     register_schange(ST_EXITING, dump_errmsgs);
+    register_schange(ST_RESCALE, popups_rescale);
 }

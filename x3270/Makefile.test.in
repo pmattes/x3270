@@ -23,40 +23,20 @@
 # OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Makefile for x3270 module testing
+# Makefile for x3270 testing
+objdir = ../obj/@host@/x3270/test
+top = ../../../..
+this = $(top)/x3270
 
-RM = rm -f
-CC = gcc -std=gnu11
+export VPATH = $(this):$(this)/Test:$(top)/Common
+export TOP = $(top)
+export THIS = $(this)
 
-all: test
+MAKEINC = -I$(this) -I$(top)/Common
 
-SCALE_OBJS = scale_test.o scale.o varbuf.o sa_malloc.o
-KM_OBJS = km_expand_test.o km_expand.o varbuf.o sa_malloc.o
-FONT_FAMILY_OBJS = font_family_test.o font_family.o sa_malloc.o
-OBJS = $(SCALE_OBJS) $(KM_OBJS) $(FONT_FAMILY_OBJS)
+default: all
+all test clean clobber: $(objdir)
+	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.test.obj $@
 
-CCOPTIONS =  -Wall -Wsign-compare -std=c99 -pedantic -Wno-variadic-macros -MMD -MP
-XCPPFLAGS = -I$(THIS) -I$(TOP)/include   -D_POSIX_SOURCE -D_BSD_SOURCE -D_DEFAULT_SOURCE -D_XOPEN_SOURCE
-override CFLAGS += $(EXTRA_FLAGS) $(CCOPTIONS) $(CDEBUGFLAGS) $(XCPPFLAGS) -ggdb3 -Werror -Wno-format-zero-length -fno-common
-
-test: scale_test km_expand_test font_family_test
-	./scale_test
-	./km_expand_test
-	./font_family_test
-
-scale_test: $(SCALE_OBJS)
-	$(CC) $(CFLAGS) -o $@ $(SCALE_OBJS)
-
-km_expand_test: $(KM_OBJS)
-	$(CC) $(CFLAGS) -o $@ $(KM_OBJS)
-
-font_family_test: $(FONT_FAMILY_OBJS)
-	$(CC) $(CFLAGS) -o $@ $(FONT_FAMILY_OBJS)
-
-clean:
-	$(RM) *.o *.d
-
-clobber: clean
-	$(RM) scale_test km_expand_test font_family_test
-
--include $(OBJS:.o=.d)
+$(objdir):
+	mkdir -p $(objdir)

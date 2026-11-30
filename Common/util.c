@@ -658,11 +658,11 @@ tilde_subst(const char *s)
 
     /* Look it up. */
     if (!strcmp(name, "~")) {	/* this user */
-	char *env_home = getenv("HOME");
+	const char *env_home = getenv("HOME");
 
-	if (appres.ut_env && env_home != NULL) {
+	if (env_home != NULL) {
 	    /* $HOME overides using getpwuid. */
-	    r = Asprintf("%s/%s", env_home, rest);
+	    r = Asprintf("%s%s", env_home, rest);
 	    goto done;
 	}
 	p = getpwuid(getuid());
@@ -1068,7 +1068,7 @@ start_help(void)
     while (*s != '\0' && (*s == '.' || isdigit((unsigned char)*s))) {
 	s++;
     }
-    url = Asprintf("http://x3270.bgp.nu/%.*s-help/%.*s/",
+    url = Asprintf("https://x3270.bgp.nu/%.*s-help/%.*s/",
 	    (int)pnl, programname,
 	    (int)(s - build_rpq_version), build_rpq_version);
 

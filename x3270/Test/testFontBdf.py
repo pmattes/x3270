@@ -32,7 +32,7 @@ import re
 import unittest
 
 
-class TestX3270Fonts(unittest.TestCase):
+class TestX3270FontBdf(unittest.TestCase):
 
     # Return true for a font that uses the 3270cg-1a character mapping.
     def is_3270cg_1a(self, path):

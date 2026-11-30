@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1993-2025 Paul Mattes.
+ * Copyright (c) 1993-2026 Paul Mattes.
  * Copyright (c) 1990, Jeff Sparkes.
  * All rights reserved.
  *
@@ -32,6 +32,7 @@
  *		Global declarations for codepage.c
  */
 
+extern bool codepage_initted;
 extern bool codepage_changed;
 extern unsigned long cgcsgid;
 extern unsigned long cgcsgid_dbcs;
@@ -43,3 +44,4 @@ const char *get_codepage_number(void);
 const char *get_canonical_codepage(void);
 void codepage_list(void);
 void codepage_register(void);
+bool codepage_can_change(void);
