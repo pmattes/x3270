@@ -88,6 +88,16 @@ class TestS3270Model(cti):
         r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(extendedDataStream,false,oversize,"")')
         self.assertTrue(r.ok)
 
+        # Turn extendedDataStream back on and switch to a big model 4 with oversize. Then switch to a model 2 with the same oversize and
+        # verify that oversize is still set correctly.
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(extendedDataStream,true,model,4,oversize,80x50)')
+        self.assertTrue(r.ok)
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(model,2,oversize,80x50)')
+        self.assertTrue(r.ok)
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(oversize)')
+        self.assertTrue(r.ok)
+        self.assertEqual('80x50', r.json()['result'][0])
+
         # Wait for the processes to exit.
         self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Quit()')
         self.vgwait(s3270)
