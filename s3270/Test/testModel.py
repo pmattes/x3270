@@ -53,12 +53,39 @@ class TestS3270Model(cti):
         r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(oversize,80x50)')
         self.assertTrue(r.ok)
 
-        # Now try setting the model to 5. It should fail.
+        # Now try setting the model to 5. It should succeed, with oversize cleared.
         r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(model,5)')
+        self.assertTrue(r.ok)
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(oversize)')
+        self.assertTrue(r.ok)
+        self.assertEqual('', r.json()['result'][0])
+
+        # Set a big model 2.
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(model,2,oversize,80x50)')
+        self.assertTrue(r.ok)
+
+        # Clear extendedDataStream. It should clear oversize.
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(extendedDataStream,false)')
+        self.assertTrue(r.ok)
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(oversize)')
+        self.assertTrue(r.ok)
+        self.assertEqual('', r.json()['result'][0])
+
+        # Set extendedDataStream back to true, and go back to a big oversize.
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(extendedDataStream,true,oversize,80x50)')
+        self.assertTrue(r.ok)
+
+        # Try clearing extendedDataStream and setting oversize to the same size. It should fail.
+        # This is a special case to ensure that optimizing out the redunant a redundant oversize setting does not bypass the validation.
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(extendedDataStream,false,oversize,80x50)')
         self.assertFalse(r.ok)
 
-        # Clear oversize and try model 5 again. It should succeed.
-        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(oversize,"",model,5)')
+        # Try that again with a different oversize. It should still fail.
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(extendedDataStream,false,oversize,100x50)')
+        self.assertFalse(r.ok)
+
+        # Try that again with an emtpy oversize. It should succeed.
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Set(extendedDataStream,false,oversize,"")')
         self.assertTrue(r.ok)
 
         # Wait for the processes to exit.

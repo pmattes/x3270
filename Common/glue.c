@@ -1325,3 +1325,14 @@ get_portable(void)
 	(appres.portable || appres.no_portable)? "command-line": (flagfile_present? "flag-file": "default"));
 }
 #endif /*]*/
+
+/**
+ * @brief Test for defer() support.
+ *
+ * @returns true
+ */
+bool
+product_has_defer(void)
+{
+    return true;
+}

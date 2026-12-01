@@ -33,7 +33,11 @@
  */
 
 #include "globals.h"
+
+#include <assert.h>
+
 #include "glue.h"
+#include "product.h"
 #include "task.h"
 #include "timeouts.h"
 #include "trace.h"
@@ -77,6 +81,8 @@ bool run_deferred_running = false;
 ioid_t
 AddDefer(tofn_t fn)
 {
+    assert(product_has_defer());
+
     defer_t *d = Malloc(sizeof(defer_t));
 
     vcdtrace(TC_SCHED, "AddDefer 0x%lx\n", (unsigned long)(size_t)d);
