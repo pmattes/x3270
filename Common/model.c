@@ -292,6 +292,7 @@ toggle_model_done(bool success, unsigned flags, ia_t ia)
     int model_number = model_num;
     bool is_color = mode3279;
     bool oversize_was_pending = (pending_oversize != NULL);
+    bool oversize_set_non_empty = (oversize_was_pending && pending_oversize[0]);
     bool xext = appres.extended_data_stream;
     toggle_upcall_ret_t res = TU_SUCCESS;
 
@@ -346,7 +347,17 @@ toggle_model_done(bool success, unsigned flags, ia_t ia)
     }
 
     if (!xext) {
+	if (oversize_set_non_empty) {
+	    popup_an_error("Cannot set %s without %s=%s\n", ResOversize, ResExtendedDataStream, ResTrue);
+	    goto fail;
+	}
+
 	/* Without extended, no oversize. */
+	Replace(pending_oversize, NewString(""));
+    }
+
+    /* When the model changes, oversize is cleared. */
+    if (pending_model != NULL && !oversize_set_non_empty) {
 	Replace(pending_oversize, NewString(""));
     }
 
@@ -437,7 +448,7 @@ toggle_model_done(bool success, unsigned flags, ia_t ia)
 
 	    Replace(appres.oversize, NULL);
 	    if (force) {
-		/* Turning off extended killed oversize. */
+		/* Turning off extended or changing the model killed oversize. */
 		force_toggle_notify(ResOversize, IA_NONE);
 	    }
 	}

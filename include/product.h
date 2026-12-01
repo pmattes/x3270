@@ -33,12 +33,13 @@
  *		default value.
  */
 
-bool product_has_display(void); 			/* default false */
-const char *product_specific_build_options(void);	/* default NULL */
 bool product_auto_oversize(void);			/* default false */
-void product_set_appres_defaults(void);
+bool product_has_defer(void);				/* default true */
+bool product_has_display(void); 			/* default false */
+bool product_has_known_color(void);			/* default true */
 #if defined(_WIN32) /*[*/
 bool product_has_window_id(void);			/* default false */
 #endif /*]*/
-bool product_has_known_color(void);			/* default true */
 bool product_portable(void);				/* default false */
+void product_set_appres_defaults(void);
+const char *product_specific_build_options(void);	/* default NULL */

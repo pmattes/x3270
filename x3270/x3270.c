@@ -502,11 +502,8 @@ mistaken_option(const char *opt_name)
 static void
 run_infra(void)
 {
-    /* Run the task queues and one round of deferred actions. */
+    /* Run the task queues. */
     run_tasks();
-    while (run_deferred()) {
-	run_tasks();
-    }
 
     /* Poll for exited children. */
     poll_children();
@@ -1429,4 +1426,15 @@ void
 register_xresources(xres_t *res, unsigned num_xres)
 {
     valkeep((void *)res);
+}
+
+/***
+ * @brief Test for 'defer' support.
+ *
+ * @returns false, please use AddTimeOut(0).
+ */
+bool
+product_has_defer(void)
+{
+    return false;
 }
