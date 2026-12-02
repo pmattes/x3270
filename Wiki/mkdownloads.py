@@ -34,12 +34,68 @@ import hashlib
 from pathlib import Path
 import re
 import sys
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Tuple
 import urllib.request
 
 VERSION_RE = re.compile(r'^(?P<major>\d+)\.(?P<minor>\d+)(?P<phase>alpha|beta|ga)(?P<incr>\d+)$')
 SUBST_RE = re.compile(r'%([A-Z0-9-]+)%')
 PHASE_RANK = {'alpha': 0, 'beta': 1, 'ga': 2}
+KNOWN_SUBSTITUTIONS = {
+    'SUITE3270-CURRENT-VERSION',
+    'SUITE3270-CURRENT-PHASE',
+    'SUITE3270-CURRENT-DATE',
+    'SUITE3270-CURRENT-SVER',
+    'SUITE3270-CURRENT-SOURCE-SIZE',
+    'SUITE3270-CURRENT-SOURCE-SHA256',
+    'SUITE3270-PREVIOUS-VERSION',
+    'SUITE3270-PREVIOUS-PHASE',
+    'SUITE3270-PREVIOUS-DATE',
+    'SUITE3270-PREVIOUS-SVER',
+    'SUITE3270-PREVIOUS-SOURCE-SIZE',
+    'SUITE3270-PREVIOUS-SOURCE-SHA256',
+    'WX3270-CURRENT-VERSION',
+    'WX3270-CURRENT-PHASE',
+    'WX3270-CURRENT-DATE',
+    'WX3270-CURRENT-SOURCE-SIZE',
+    'WX3270-CURRENT-SVER',
+    'WX3270-CURRENT-SETUP-SIZE',
+    'WX3270-CURRENT-SETUP-SHA256',
+    'WX3270-CURRENT-ZIP32-SIZE',
+    'WX3270-CURRENT-ZIP32-SHA256',
+    'WX3270-CURRENT-ZIP64-SIZE',
+    'WX3270-CURRENT-ZIP64-SHA256',
+    'WX3270-PREVIOUS-VERSION',
+    'WX3270-PREVIOUS-PHASE',
+    'WX3270-PREVIOUS-DATE',
+    'WX3270-PREVIOUS-SOURCE-SIZE',
+    'WX3270-PREVIOUS-SVER',
+    'WX3270-PREVIOUS-SETUP-SIZE',
+    'WX3270-PREVIOUS-SETUP-SHA256',
+    'WX3270-PREVIOUS-ZIP32-SIZE',
+    'WX3270-PREVIOUS-ZIP32-SHA256',
+    'WX3270-PREVIOUS-ZIP64-SIZE',
+    'WX3270-PREVIOUS-ZIP64-SHA256',
+    'WC3270-CURRENT-VERSION',
+    'WC3270-CURRENT-PHASE',
+    'WC3270-CURRENT-DATE',
+    'WC3270-CURRENT-SVER',
+    'WC3270-CURRENT-SETUP-SIZE',
+    'WC3270-CURRENT-SETUP-SHA256',
+    'WC3270-CURRENT-ZIP32-SIZE',
+    'WC3270-CURRENT-ZIP32-SHA256',
+    'WC3270-CURRENT-ZIP64-SIZE',
+    'WC3270-CURRENT-ZIP64-SHA256',
+    'WC3270-PREVIOUS-VERSION',
+    'WC3270-PREVIOUS-PHASE',
+    'WC3270-PREVIOUS-DATE',
+    'WC3270-PREVIOUS-SVER',
+    'WC3270-PREVIOUS-SETUP-SIZE',
+    'WC3270-PREVIOUS-SETUP-SHA256',
+    'WC3270-PREVIOUS-ZIP32-SIZE',
+    'WC3270-PREVIOUS-ZIP32-SHA256',
+    'WC3270-PREVIOUS-ZIP64-SIZE',
+    'WC3270-PREVIOUS-ZIP64-SHA256',
+}
 
 # Store a parsed release version.
 @dataclass(frozen=True)
@@ -209,13 +265,9 @@ def main() -> None:
     parser.add_argument('input_file')
     parser.add_argument('input_directory', nargs='?', default='../../../../Release')
     args = parser.parse_args()
-    known: Set[str] = {
-        line.strip().strip('%') for line in Path('/tmp/subst').read_text().splitlines()
-        if line.strip()
-    }
     text = Path(args.input_file).read_text()
     substitutions = set(SUBST_RE.findall(text))
-    unknown = substitutions - known
+    unknown = substitutions - KNOWN_SUBSTITUTIONS
     if unknown:
         fail(f'unknown substitutions: {", ".join(sorted(unknown))}')
     directory = Path(args.input_directory)
