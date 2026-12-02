@@ -1,4 +1,4 @@
-# Copyright (c) 2015-2025 Paul Mattes.
+# Copyright (c) 2015-2026 Paul Mattes.
 # All rights reserved.
 # 
 # Redistribution and use in source and binary forms, with or without
@@ -56,6 +56,10 @@ $(MAN):
 
 Webpage: program-src man FORCE
 	$(MAKE) -C Webpage VPATH=../Common -I../Common
+
+Wiki:
+	$(MAKE) -C Wiki
+.PHONY: Wiki
 
 PROGRAMSRC = b3270-src.tgz c3270-src.tgz ibm_hosts-src.tgz lib-src.tgz \
 	mitm-src.tgz playback-src.tgz pr3287-src.tgz s3270-src.tgz \
