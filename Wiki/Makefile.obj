@@ -24,9 +24,9 @@
 # NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Makefile for Wiki
+# Inner Makefile for Wiki, run in the object directory
 
-FILES = Downloads.mw
+FILES = Downloads.mw Release_Notes.mw x3270_Default_keymap.mw c3270_Default_keymap.mw wc3270_Default_keymap.mw
 
 all: $(FILES)
 
@@ -35,8 +35,20 @@ PYTHON = /usr/bin/python3
 
 all: s3270
 
-Downloads.mw: Downloads.mw.tmpl
-	$(PYTHON) $(THIS)/mkdownloads.py $< $(TOP)/../../Release >$@
+Downloads.mw: Downloads.mw.tmpl $(THIS)/mkdownloads.py
+	$(PYTHON) $(THIS)/mkdownloads.py --input $< --input-directory $(TOP)/../../Release --output $@
+
+Release_Notes.mw: Release_Notes.mw.tmpl $(THIS)/mkdownloads.py
+	$(PYTHON) $(THIS)/mkdownloads.py --input $< --input-directory $(TOP)/../../Release --output $@
+
+x3270_Default_keymap.mw: $(TOP)/x3270/fb-x3270 $(THIS)/mkkeymap.py
+	$(PYTHON) $(THIS)/mkkeymap.py --input $< --emulator x3270 --output $@
+
+c3270_Default_keymap.mw: $(TOP)/Common/fb-c3270 $(THIS)/mkkeymap.py
+	$(PYTHON) $(THIS)/mkkeymap.py --input $< --emulator c3270 --output $@
+
+wc3270_Default_keymap.mw: $(TOP)/Common/fb-c3270 $(THIS)/mkkeymap.py
+	$(PYTHON) $(THIS)/mkkeymap.py --input $< --emulator wc3270 --output $@
 
 clean:
 
