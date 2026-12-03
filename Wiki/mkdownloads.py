@@ -33,6 +33,7 @@ from datetime import datetime
 import hashlib
 from pathlib import Path
 import re
+import subprocess
 import sys
 from typing import Dict, List, Optional, Set, Tuple
 import urllib.request
@@ -162,19 +163,29 @@ def file_info(path: Path) -> Tuple[str, str]:
     return scale(path.stat().st_size), file_hash(path)
 
 # Fetch the wx3270 GitHub source archive and return its formatted size.
-def fetch_source_size(version: Version) -> str:
-    url = f'https://github.com/pmattes/Wx3270-New/archive/{version.name}.tar.gz'
-    request = urllib.request.Request(url, method='GET')
-    try:
-        with urllib.request.urlopen(request) as response:
+def fetch_source_size(version: Version, repo: str) -> str:
+    if repo == 'github':
+        url = f'https://github.com/pmattes/Wx3270-New/archive/{version.name}.tar.gz'
+        request = urllib.request.Request(url, method='GET')
+        try:
+            with urllib.request.urlopen(request) as response:
+                size = 0
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+        except OSError as error:
+            fail(f'cannot fetch {url}: {error}')
+    else:
+        with subprocess.Popen(['git', 'archive', '--format=tar.gz', version.name],
+                               stdout=subprocess.PIPE, cwd=repo) as proc:
             size = 0
             while True:
-                chunk = response.read(1024 * 1024)
+                chunk = proc.stdout.read(1024 * 1024)
                 if not chunk:
                     break
                 size += len(chunk)
-    except OSError as error:
-        fail(f'cannot fetch {url}: {error}')
     return scale(size)
 
 # Find candidate releases for one product.
@@ -234,7 +245,8 @@ def add_files(directory: Path, release: Release, product: str) -> Release:
 # Return one substitution value, computing it only when requested.
 def substitution_value(name: str, directory: Path,
                        releases: Dict[str, Dict[str, Release]],
-                       values: Dict[str, str]) -> str:
+                       values: Dict[str, str],
+                       repo: str) -> str:
     if name in values:
         return values[name]
     product, which, field = name.split('-', 2)
@@ -258,6 +270,7 @@ def substitution_value(name: str, directory: Path,
             value = "<span style=\"background-color:lime;\">'''previous release'''</span>"
         else:
             value = "<span style=\"background-color:lime;\">'''stable'''</span>"
+
     elif field == 'DATE':
         timestamp = datetime.fromtimestamp(release.primary.stat().st_mtime)
         value = f'{timestamp.day}. {timestamp.strftime("%B")} {timestamp.year}'
@@ -265,7 +278,7 @@ def substitution_value(name: str, directory: Path,
         release = add_files(directory, release, product_name)
         kind, attribute = field.rsplit('-', 1)
         if product_name == 'wx3270' and kind == 'SOURCE':
-            value = fetch_source_size(version)
+            value = fetch_source_size(version, repo)
         else:
             size, digest = file_info(release.files[kind])
             value = size if attribute == 'SIZE' else digest
@@ -278,6 +291,7 @@ def main() -> None:
     parser.add_argument('--input', dest='input_file', required=True)
     parser.add_argument('--input-directory', dest='input_directory', nargs='?', default='../../../../Release')
     parser.add_argument('--output', dest='output_file', required=False)
+    parser.add_argument('--repo', dest='repo', required=False, default='github')
     args = parser.parse_args()
     text = Path(args.input_file).read_text()
     substitutions: Set[str] = set(SUBST_RE.findall(text))
@@ -291,7 +305,7 @@ def main() -> None:
     releases: Dict[str, Dict[str, Release]] = {}
     result = SUBST_RE.sub(
         lambda match: substitution_value(
-            match.group(1), directory, releases, values), text)
+            match.group(1), directory, releases, values, args.repo), text)
     if args.output_file:
         Path(args.output_file).write_text(result)
     else:
