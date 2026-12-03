@@ -36,7 +36,7 @@ PYTHON = /usr/bin/python3
 all: s3270
 
 Downloads.mw: Downloads.mw.tmpl $(THIS)/mkdownloads.py
-	$(PYTHON) $(THIS)/mkdownloads.py --input $< --input-directory $(TOP)/../../Release --output $@
+	$(PYTHON) $(THIS)/mkdownloads.py --input $< --input-directory $(TOP)/../../Release --repo /home/pdm/wxfer --output $@
 
 Release_Notes.mw: Release_Notes.mw.tmpl $(THIS)/mkdownloads.py
 	$(PYTHON) $(THIS)/mkdownloads.py --input $< --input-directory $(TOP)/../../Release --output $@
