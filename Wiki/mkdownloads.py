@@ -34,7 +34,7 @@ import hashlib
 from pathlib import Path
 import re
 import sys
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 import urllib.request
 
 VERSION_RE = re.compile(r'^(?P<major>\d+)\.(?P<minor>\d+)(?P<phase>alpha|beta|ga)(?P<incr>\d+)$')
@@ -231,65 +231,71 @@ def add_files(directory: Path, release: Release, product: str) -> Release:
         files[kind] = matches[0]
     return Release(release.version, release.primary, files)
 
-# Build substitutions for one product.
-def release_values(product: str, releases: Dict[str, Release]) -> Dict[str, str]:
-    values: Dict[str, str] = {}
-    for which, release in releases.items():
-        version = release.version
-        prefix = f'{product.upper()}-{which}-'
-        values[prefix + 'VERSION'] = version.name
-        values[prefix + 'SVER'] = f'{version.major:02d}.{version.minor:02d}'
+# Return one substitution value, computing it only when requested.
+def substitution_value(name: str, directory: Path,
+                       releases: Dict[str, Dict[str, Release]],
+                       values: Dict[str, str]) -> str:
+    if name in values:
+        return values[name]
+    product, which, field = name.split('-', 2)
+    product_name = product.lower()
+    if product_name not in releases:
+        suffix = 'src.tgz' if product_name == 'suite3270' else 'setup.exe'
+        releases[product_name] = choose_releases(
+            find_releases(directory, product_name, suffix))
+    release = releases[product_name][which]
+    version = release.version
+    if field == 'VERSION':
+        value = version.name
+    elif field == 'SVER':
+        value = f'{version.major:02d}.{version.minor:02d}'
+    elif field == 'PHASE':
         if version.phase == 'alpha':
-            phase = "<span style=\"background-color:yellow;\">'''alpha test'''</span>"
+            value = "<span style=\"background-color:yellow;\">'''alpha test'''</span>"
         elif version.phase == 'beta':
-            phase = "<span style=\"background-color:yellow;\">'''beta test'''</span>"
-        elif which == 'PREVIOUS' and releases['CURRENT'].version.phase == 'ga':
-            phase = "<span style=\"background-color:lime;\">'''previous release'''</span>"
+            value = "<span style=\"background-color:yellow;\">'''beta test'''</span>"
+        elif which == 'PREVIOUS' and releases[product_name]['CURRENT'].version.phase == 'ga':
+            value = "<span style=\"background-color:lime;\">'''previous release'''</span>"
         else:
-            phase = "<span style=\"background-color:lime;\">'''stable'''</span>"
-        values[prefix + 'PHASE'] = phase
+            value = "<span style=\"background-color:lime;\">'''stable'''</span>"
+    elif field == 'DATE':
         timestamp = datetime.fromtimestamp(release.primary.stat().st_mtime)
-        values[prefix + 'DATE'] = f'{timestamp.day}. {timestamp.strftime("%B")} {timestamp.year}'
-        for kind, path in release.files.items():
-            size, digest = file_info(path)
-            values[prefix + f'{kind}-SIZE'] = size
-            values[prefix + f'{kind}-SHA256'] = digest
-        if product == 'wx3270':
-            values[prefix + 'SOURCE-SIZE'] = fetch_source_size(version)
-            values.pop(prefix + 'SOURCE-SHA256', None)
-    return values
+        value = f'{timestamp.day}. {timestamp.strftime("%B")} {timestamp.year}'
+    else:
+        release = add_files(directory, release, product_name)
+        kind, attribute = field.rsplit('-', 1)
+        if product_name == 'wx3270' and kind == 'SOURCE':
+            value = fetch_source_size(version)
+        else:
+            size, digest = file_info(release.files[kind])
+            value = size if attribute == 'SIZE' else digest
+    values[name] = value
+    return value
 
 # Generate the substituted Wiki page.
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument('input_file')
-    parser.add_argument('input_directory', nargs='?', default='../../../../Release')
+    parser.add_argument('--input', dest='input_file', required=True)
+    parser.add_argument('--input-directory', dest='input_directory', nargs='?', default='../../../../Release')
+    parser.add_argument('--output', dest='output_file', required=False)
     args = parser.parse_args()
     text = Path(args.input_file).read_text()
-    substitutions = set(SUBST_RE.findall(text))
+    substitutions: Set[str] = set(SUBST_RE.findall(text))
     unknown = substitutions - KNOWN_SUBSTITUTIONS
     if unknown:
         fail(f'unknown substitutions: {", ".join(sorted(unknown))}')
     directory = Path(args.input_directory)
     if not directory.is_dir():
         fail(f'input directory does not exist: {directory}')
-    suite = choose_releases(find_releases(directory, 'suite3270', 'src.tgz'))
-    wc = choose_releases(find_releases(directory, 'wc3270', 'setup.exe'))
-    wx = choose_releases(find_releases(directory, 'wx3270', 'setup.exe'))
     values: Dict[str, str] = {}
-    values.update(release_values('suite3270', {
-        key: add_files(directory, value, 'suite3270') for key, value in suite.items()
-    }))
-    values.update(release_values('wc3270', {
-        key: add_files(directory, value, 'wc3270') for key, value in wc.items()
-    }))
-    values.update(release_values('wx3270', {
-        key: add_files(directory, value, 'wx3270') for key, value in wx.items()
-    }))
-    missing = substitutions - values.keys()
-    if missing:
-        fail(f'unsupported substitutions: {", ".join(sorted(missing))}')
-    print(SUBST_RE.sub(lambda match: values[match.group(1)], text), end='')
+    releases: Dict[str, Dict[str, Release]] = {}
+    result = SUBST_RE.sub(
+        lambda match: substitution_value(
+            match.group(1), directory, releases, values), text)
+    if args.output_file:
+        Path(args.output_file).write_text(result)
+    else:
+        sys.stdout.write(result)
 
 if __name__ == '__main__':
     try:

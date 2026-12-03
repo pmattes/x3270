@@ -39,7 +39,7 @@ x3270.message.windowsCodePage:			Windows code page:
 !
 ! Base keymaps
 #ifdef _WIN32
-keymap.base: \n\
+x3270.keymap.base: \n\
         Alt <Key>1: PA(1)\n\
         Alt <Key>2: PA(2)\n\
         Alt <Key>3: PA(3)\n\
@@ -79,7 +79,7 @@ keymap.base: \n\
         <Key>PRIOR: Scroll(backward)\n\
          <Key>NEXT: Scroll(forward)\n\
 	  <Key>END: FieldEnd()
-keymap.base.3270: \n\
+x3270.keymap.base.3270: \n\
       Ctrl <Key>a: Attn()\n\
        Alt <Key>a: Attn()\n\
        Alt <Key>A: Attn()\n\
