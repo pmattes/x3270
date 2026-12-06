@@ -25,7 +25,6 @@
 
 # Inner Makefile for pr3287, run in the object directory
 
-RM = rm -f
 CC = @CC@
 
 all: pr3287 prtodir
@@ -79,8 +78,5 @@ install.man: man
 
 clean:
 	$(RM) *.o
-clobber: clean
-	$(RM) pr3287 prtodir *.d *.man
 
-# Include auto-generated dependencies.
 -include $(PR3287_OBJECTS:.o=.d)

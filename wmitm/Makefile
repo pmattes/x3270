@@ -36,9 +36,14 @@ export TOP = $(top)
 export THIS = $(this)
 
 MAKEINC = -I$(this) -I$(top)/Common -I$(top)/mitm -I$(top)/Common/Win32
+MKIT = $(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
 
-all clean clobber: $(objdir)
-	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
+all: $(objdir)
+	$(MKIT)
+clean:
+	if [ -d $(objdir) ]; then $(MKIT); fi
+clobber:
+	rm -rf $(objdir)
 distclean: clobber
 	rm -rf $(DISTCLEAN_WINDOWS)
 

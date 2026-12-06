@@ -34,9 +34,15 @@ this = $(top)/tcl3270-pkg
 export TOP = $(top)
 export THIS = $(this)
 
+MKIT = $(MAKE) -C $(objdir) -f $(this)/Makefile.obj $@
+
 default: all
-all install clean clobber: $(objdir)
-	$(MAKE) -C $(objdir) -f $(this)/Makefile.obj $@
+all install: $(objdir)
+	$(MKIT)
+clean:
+	if [ -d $(objdir) ]; then $(MKIT); fi
+clobber:
+	rm -rf $(objdir)
 distclean: clobber
 	rm -rf $(DISTCLEAN_FILES)
 

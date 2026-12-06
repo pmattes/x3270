@@ -60,8 +60,4 @@ x3270if.exe: $(OBJECTS) x3270ifres.o $(LIBDEPS)
 clean:
 	rm -f *.o x3270if.exe.manifest
 
-clobber: clean
-	rm -f $(PROGS) *.d
-
-# Include auto-generated eependencies
 -include $(OBJS:.o=.d)

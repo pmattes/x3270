@@ -142,7 +142,7 @@ lib3270-test-clean lib32xx-test-clean:
 	$(MAKE) -C $(call wlb,-test-clean,$@) -f Makefile.test clean
 
 clobber:
-	rm -rf obj
+	rm -rf obj/@host@
 parts-clobber: @T_CLOBBER@
 windows-clobber: parts-clobber
 

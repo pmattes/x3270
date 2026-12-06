@@ -43,7 +43,4 @@ $(LIBEXPAT): $(OBJS)
 clean:
 	$(RM) *.o $(LIBEXPAT)
 
-clobber: clean
-	$(RM) *.d
-
 -include $(OBJS:.o=.d)

@@ -91,8 +91,4 @@ catf.exe: catf.o catf_res.o
 clean:
 	rm -f *.o $(MKKEYPAD) compiled_keypad.h fallbacks.c wc3270.exe.manifest
 
-clobber: clean
-	rm -f $(PROGS) *.d
-
-# Include auto-generated dependencies.
 -include $(OBJS:.o=.d) mkbf.d wc3270wiz.d

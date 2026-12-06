@@ -30,7 +30,6 @@ FILES = Downloads.mw Release_Notes.mw x3270_Default_keymap.mw c3270_Default_keym
 
 all: $(FILES)
 
-RM = rm -f
 PYTHON = /usr/bin/python3
 
 all: s3270
@@ -51,7 +50,3 @@ wc3270_Default_keymap.mw: $(TOP)/Common/fb-c3270 $(THIS)/mkkeymap.py
 	$(PYTHON) $(THIS)/mkkeymap.py --input $< --emulator wc3270 --output $@
 
 clean:
-
-clobber: clean
-	$(RM) $(FILES)
-distclean: clobber

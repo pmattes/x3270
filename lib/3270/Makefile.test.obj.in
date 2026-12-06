@@ -26,7 +26,6 @@
 
 # Inner Makefile for 3270 emulation library testing, run in the object directory
 
-RM = rm -f
 CC = @CC@
 
 all: test
@@ -97,9 +96,6 @@ catv_coverage: uri_test
 
 clean:
 	$(RM) *.o *.d *.gcda *.gcno *.gcov
-
-clobber: clean
-	$(RM) json_test bind_opts_test utf8_test uri_test devname_test catv_test
 
 -include $(JSON_OBJS:.o=.d)
 -include $(BIND_OPTS_OBJS:.o=.d)

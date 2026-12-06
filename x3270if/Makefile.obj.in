@@ -26,7 +26,6 @@
 
 # Inner Makefile for x3270if (3270 emulator interface), runs in the object directory
 
-RM = rm -f
 CC = @CC@
 
 all: x3270if
@@ -80,8 +79,5 @@ install.man: man
 
 clean:
 	$(RM) *.o
-clobber: clean
-	$(RM) x3270if *.d *.man
 
-# Include auto-generated dependencies.
 -include $(X3270IF_OBJECTS:.o=.d)

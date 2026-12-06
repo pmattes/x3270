@@ -26,7 +26,6 @@
 
 # Inner Makefile for mitm (man-in-the-middle tracing daemon), run in the object directory
 
-RM = rm -f
 CC = @CC@
 
 all: mitm
@@ -81,8 +80,6 @@ install.man: man
 
 clean:
 	$(RM) *.o
-clobber: clean
-	$(RM) mitm *.d *.man
 
 # Include auto-generated dependencies.
 -include $(MITM_OBJECTS:.o=.d)

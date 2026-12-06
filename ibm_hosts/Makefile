@@ -36,11 +36,16 @@ export TOP = $(top)
 export THIS = $(this)
 
 MAKEINC = -I$(this) -I$(top)/Common
+MKIT = $(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
 
 default: all
 
-all install install.man clean clobber: $(objdir)
-	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
+all install install.man: $(objdir)
+	$(MKIT)
+clean:
+	if [ -d $(objdir) ]; then $(MKIT); fi
+clobber:
+	rm -rf $(objdir)
 distclean: clobber
 	rm -rf $(DISTCLEAN_COMMON)
 

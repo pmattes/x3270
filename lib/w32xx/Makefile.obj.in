@@ -43,7 +43,4 @@ $(LIB32XX): $(OBJS) $(INCS)
 clean:
 	$(RM) *.o $(LIB32XX)
 
-clobber: clean
-	$(RM) *.d
-
 -include $(OBJS:.o=.d)

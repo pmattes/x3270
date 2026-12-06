@@ -36,10 +36,16 @@ export TOP = $(top)
 export THIS = $(this)
 
 MAKEINC = -I$(top)/Common -I$(this)
+MKIT = $(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.test.obj $@
 
 default: all
-all test coverage clean clobber: $(objdir)
-	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.test.obj $@
+
+all test coverage: $(objdir)
+	$(MKIT)
+clean:
+	if [ -d $(objdir) ]; then $(MKIT); fi
+clobber:
+	rm -rf $(objdir)
 distclean: clobber
 	rm -rf $(DISTCLEAN_TFILES)
 

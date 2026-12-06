@@ -48,6 +48,9 @@ targets:
 	@$(MAKE) --no-print-directory -f Makefile.@MODE@ $@
 .PHONY: targets
 
+clobber:
+	rm -rf obj
+
 # Define a suicidal distclean rule.
 distclean:
 	@$(MAKE) -f Makefile.@MODE@ $@

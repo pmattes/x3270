@@ -28,7 +28,6 @@
 
 LIBSTUBS = lib3270stubs.a
 
-RM = rm -f
 CC = @CC@
 AR = @AR@
 RANLIB = @RANLIB@
@@ -56,7 +55,5 @@ $(LIBSTUBS): $(OBJS) $(INCS)
 
 clean:
 	$(RM) *.o $(LIBSTUBS)
-clobber: clean
-	$(RM) *.d
 
 -include $(OBJS:.o=.d)
