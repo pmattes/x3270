@@ -1,0 +1,95 @@
+# Copyright (c) 1995-2026 Paul Mattes.
+# All rights reserved.
+# 
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions
+# are met:
+#     * Redistributions of source code must retain the above copyright
+#       notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above copyright
+#       notice, this list of conditions and the following disclaimer in the
+#       documentation and/or other materials provided with the distribution.
+#     * Neither the name of Paul Mattes nor his contributors may be used
+#       to endorse or promote products derived from this software without
+#       specific prior written permission.
+# 
+# THIS SOFTWARE IS PROVIDED BY PAUL MATTES "AS IS" AND ANY EXPRESS OR
+# IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+# OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN
+# NO EVENT SHALL PAUL MATTES BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+# TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+# PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+# LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+# NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+# SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Windows release Makefile
+
+PRODUCT = wc3270
+
+all:
+	@echo "Must pick a specific make target."
+
+# Pull in find-version (sets VERSION) and find-dirnames (sets DIRNAMES)
+include version.mk
+
+# Pull in the definitions of win64 and win32 (the 64- and 32-bit object directories).
+include dirnames
+
+wc3270_stage_dir = wc3270
+$(wc3270_stage_dir):
+	mkdir -p $(wc3270_stage_dir)
+
+wc3270.iss: version.txt wc3270.iss.tmpl mkiss find-version find-dirnames $(wc3270_stage_dir)
+	$(THIS)/mkiss -v $(VERSION_TXT) -d $(DIRNAMES) <$(word 2,$^) >wc3270/$@
+package.ps1: version.txt package.ps1.tmpl mkiss find-version $(wc3270_stage_dir)
+	$(THIS)/mkiss -v $(VERSION_TXT) <$(word 2,$^) >wc3270/$@
+LICENSE.txt: version.txt LICENSE.txt.tmpl mkiss find-version $(wc3270_stage_dir)
+	$(THIS)/mkiss -v $(VERSION_TXT) <$(word 2,$^) >wc3270/$@
+README.txt README: version.txt README.txt.tmpl mkiss find-version $(wc3270_stage_dir)
+	$(THIS)/mkiss -v $(VERSION_TXT) <$(word 2,$^) >wc3270/$@
+
+wc3270-32.zipit: wc3270-32.zipit.tmpl mkiss find-dirnames $(wc3270_stage_dir)
+	$(THIS)/mkiss -d $(DIRNAMES) <$< >wc3270/$@
+wc3270-64.zipit: wc3270-64.zipit.tmpl mkiss find-dirnames $(wc3270_stage_dir)
+	$(THIS)/mkiss -d $(DIRNAMES) <$< >wc3270/$@
+wx3270-32.zipit: wx3270-32.zipit.tmpl mkiss find-dirnames $(wc3270_stage_dir)
+	$(THIS)/mkiss -d $(DIRNAMES) <$< >wc3270/$@
+wx3270-64.zipit: wx3270-64.zipit.tmpl mkiss find-dirnames $(wc3270_stage_dir)
+	$(THIS)/mkiss -d $(DIRNAMES) <$< >wc3270/$@
+CopyToWx3270.ps1: CopyToWx3270.ps1.tmpl mkiss find-dirnames $(wc3270_stage_dir)
+	$(THIS)/mkiss -d $(DIRNAMES) <$< >wc3270/$@
+
+simple-copies: wc3270/x3270-icon2.bmp wc3270/run-signtool.ps1 wc3270/3270-Regular.ttf wc3270/3270Condensed-Regular.ttf \
+		wc3270/3270SemiCondensed-Regular.ttf wc3270/NO-INSTALL.txt wc3270/PORTABLE.txt wc3270/README-zip.txt sha.py
+wc3270/x3270-icon2.bmp: x3270-icon2.bmp $(wc3270-stage-dir)
+	cp $< $@
+wc3270/run-signtool.ps1: run-signtool.ps1 $(wc3270-stage-dir)
+	cp $< $@
+wc3270/3270-Regular.ttf: 3270-Regular.ttf $(wc3270-stage-dir)
+	cp $< $@
+wc3270/3270Condensed-Regular.ttf: 3270Condensed-Regular.ttf $(wc3270-stage-dir)
+	cp $< $@
+wc3270/3270SemiCondensed-Regular.ttf: 3270SemiCondensed-Regular.ttf $(wc3270-stage-dir)
+	cp $< $@
+wc3270/NO-INSTALL.txt: NO-INSTALL.txt $(wc3270-stage-dir)
+	cp $< $@
+wc3270/PORTABLE.txt: PORTABLE.txt $(wc3270-stage-dir)
+	cp $< $@
+wc3270/README-zip.txt: README-zip.txt $(wc3270-stage-dir)
+	cp $< $@
+sha.py: $(TOP)/ReleaseTools/sha.py
+	cp $< $@
+
+.PHONY: package.zip
+package.zip: wc3270.iss package.ps1 run-signtool.ps1 CopyToWx3270.ps1 wc3270-32.zipit wc3270-64.zipit wx3270-32.zipit wx3270-64.zipit LICENSE.txt README.txt README NO-INSTALL.txt PORTABLE.txt sha.py simple-copies $(wc3270_stage_dir)
+	@(rm -f package.zip && \
+	  cd $(TOP) && \
+	  zip $(CURDIR)/package.zip obj/$(win32) obj/$(win64) -r -i '*.exe' && \
+	  cd $(CURDIR) && \
+	  zip package.zip wc3270/*.txt wc3270/*.zipit wc3270/wc3270.iss wc3270/x3270-icon2.bmp wc3270/*.ttf && \
+	  zip package.zip -j wc3270/package.ps1 wc3270/run-signtool.ps1 wc3270/CopyToWx3270.ps1 wc3270/wc3270.iss wc3270/README.txt wc3270/README sha.py && \
+	 ls -l $(CURDIR)/package.zip)
+
+windows-release: package.zip

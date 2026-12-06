@@ -24,7 +24,7 @@
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-# Makefile for c3270
+# Inner Makefile for c3270, run in the object directory.
 
 RM = rm -f
 CC = @CC@

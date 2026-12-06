@@ -1,4 +1,4 @@
-# Copyright (c) 2016-2025 Paul Mattes.
+# Copyright (c) 2016-2026 Paul Mattes.
 # All rights reserved.
 # 
 # Redistribution and use in source and binary forms, with or without
@@ -25,6 +25,8 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Makefile for ibm_hosts
+include ../Common/distclean.mk
+
 top = ../..
 objdir = ../obj/ibm_hosts
 this = $(top)/ibm_hosts
@@ -39,6 +41,8 @@ default: all
 
 all install install.man clean clobber: $(objdir)
 	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
+distclean: clobber
+	rm -rf $(DISTCLEAN_COMMON)
 
 $(objdir):
 	mkdir -p $(objdir)

@@ -1,4 +1,4 @@
-# Copyright (c) 2016-2025 Paul Mattes.
+# Copyright (c) 2016-2026 Paul Mattes.
 # All rights reserved.
 # 
 # Redistribution and use in source and binary forms, with or without
@@ -24,7 +24,7 @@
 # NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Makefile for libw3270
+# Makefile for libw3270i
 objdir = ../../obj/$(HOST)/lib3270i
 top = ../../..
 this = $(top)/lib/w3270i
@@ -37,6 +37,7 @@ MAKEINC = -I$(top)/Common -I$(top)/Common/Win32 -I$(this)
 
 all clean clobber: $(objdir)
 	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
+distclean: clobber
 
 $(objdir):
 	mkdir -p $(objdir)

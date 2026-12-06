@@ -1,4 +1,4 @@
-# Copyright (c) 2016-2025 Paul Mattes.
+# Copyright (c) 2016-2026 Paul Mattes.
 # All rights reserved.
 # 
 # Redistribution and use in source and binary forms, with or without
@@ -37,6 +37,7 @@ MAKEINC = -I$(this) -I$(top)/Common -I$(top)/Common/Win32
 
 all clean clobber: $(objdir)
 	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
+distclean: clobber
 
 $(objdir):
 	mkdir -p $(objdir)

@@ -23,7 +23,7 @@
 # OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Makefile for x3270 module testing
+# Inner Makefile for x3270 module testing, runs in the object directory
 
 RM = rm -f
 CC = @CC@

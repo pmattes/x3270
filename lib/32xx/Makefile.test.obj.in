@@ -24,7 +24,7 @@
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-# Makefile for 32xx emulation library testing
+# Inner Makefile for 32xx emulation library testing, run in the object directory
 
 RM = rm -f
 CC = @CC@

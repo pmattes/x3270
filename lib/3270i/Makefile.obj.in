@@ -24,7 +24,7 @@
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-# Makefile for 3270 interactive emulation common library
+# Inner Makefile for 3270 interactive emulation common library, run from the object directory
 
 LIB3270I = lib3270i.a
 

@@ -54,7 +54,17 @@ do	if [ -f $f ]
 	    for d in $inc
 	    do
 		if [ -f $d/$f ]
-		then cp $d/$f $tf
+		then
+		    case $f in
+			*/*)
+			    mkdir -p $tf/${f%/*}
+			    cp $d/$f $tf/${f%/*}
+			    ;;
+			*)
+			    cp $d/$f $tf
+			    ;;
+		    esac
+
 		    found=1
 		    break
 		fi

@@ -1,4 +1,4 @@
-dnl Copyright (c) 2015-2025 Paul Mattes.
+dnl Copyright (c) 2015-2026 Paul Mattes.
 dnl All rights reserved.
 dnl
 dnl Redistribution and use in source and binary forms, with or without
@@ -292,6 +292,7 @@ fi
 T_ALL=""
 T_CLEAN=""
 T_CLOBBER=""
+T_DISTCLEAN=""
 T_INSTALL=""
 T_INSTALL_MAN=""
 T_TEST=""
@@ -299,6 +300,7 @@ T_ALLTESTS=""
 T_TEST_TARGETS=""
 T_TEST_CLEAN=""
 T_TEST_CLOBBER=""
+T_TEST_DISTCLEAN=""
 
 for i in x3270 c3270 s3270 b3270 tcl3270 tcl3270-pkg pr3287 x3270if playback mitm wc3270; do
     case $i in
@@ -310,6 +312,12 @@ for i in x3270 c3270 s3270 b3270 tcl3270 tcl3270-pkg pr3287 x3270if playback mit
 	T_ALL="$T_ALL $i"
 	T_CLEAN="$T_CLEAN $i-clean"
 	T_CLOBBER="$T_CLOBBER $i-clobber"
+	T_DISTCLEAN="$T_DISTCLEAN $i-distclean"
+	if test $i = x3270; then
+	    T_CLEAN="$T_CLEAN $i-test-clean"
+	    T_CLOBBER="$T_CLOBBER $i-test-clobber"
+	    T_DISTCLEAN="$T_DISTCLEAN $i-test-distclean"
+	fi
 	if test $MODE = unix; then
 	    case $i in
 	    playback|mitm|tcl3270-pkg)	;;
@@ -326,9 +334,16 @@ T_ALLTESTS=$T_TEST
 T_TEST_TARGETS=`echo $T_TEST_TARGETS | sed -e 's/^ //'`
 
 if test "x$enable_lib" = xyes; then
-    T_CLEAN="$T_CLEAN lib-clean"
-    T_CLOBBER="$T_CLOBBER lib-clobber"
+    T_CLEAN="$T_CLEAN lib-clean lib-test-clean"
+    T_CLOBBER="$T_CLOBBER lib-clobber lib-test-clobber"
+    T_DISTCLEAN="$T_DISTCLEAN lib-distclean lib-test-distclean"
     T_ALLTESTS="$T_ALLTESTS lib-test"
+fi
+if test "x$do_ibm_hosts" = xyes; then
+    T_CLEAN="$T_CLEAN ibm_hosts-clean"
+    T_CLOBBER="$T_CLOBBER ibm_hosts-clobber"
+    T_DISTCLEAN="$T_DISTCLEAN ibm_hosts-distclean"
+
 fi
 
 if test "x$enable_x3270" = xyes; then AC_CONFIG_SUBDIRS(x3270)
@@ -377,13 +392,14 @@ AC_SUBST(MODE)
 AC_SUBST(T_ALL)
 AC_SUBST(T_CLEAN)
 AC_SUBST(T_CLOBBER)
+AC_SUBST(T_DISTCLEAN)
 AC_SUBST(T_INSTALL)
 AC_SUBST(T_INSTALL_MAN)
 AC_SUBST(T_TEST)
 AC_SUBST(T_ALLTESTS)
 AC_SUBST(T_TEST_TARGETS)
 AC_SUBST(T_TEST_CLEAN)
-AC_SUBST(T_TEST_CLOBBER)
+AC_SUBST(T_TEST_DISTCLEAN)
 AC_SUBST(T_WRONG_MODE)
 AC_SUBST(WIN32_FLAGS)
 

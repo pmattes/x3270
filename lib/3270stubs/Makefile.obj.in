@@ -24,7 +24,7 @@
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-# Makefile for stubs library
+# Inner Makefile for stubs library, run in the object directory
 
 LIBSTUBS = lib3270stubs.a
 
