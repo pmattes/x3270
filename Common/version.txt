@@ -1,4 +1,3 @@
 version="4.6pre3"
-adversion="3.3.4"
 cyear="2026"
 phase="alpha"
