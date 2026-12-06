@@ -28,7 +28,6 @@
 
 LIB3270I = lib3270i.a
 
-RM = rm -f
 CC = @CC@
 AR = @AR@
 RANLIB = @RANLIB@
@@ -56,8 +55,5 @@ $(LIB3270I): $(OBJS) $(INCS)
 
 clean:
 	$(RM) *.o $(LIB3270I)
-
-clobber: clean
-	$(RM) *.d
 
 -include $(OBJS:.o=.d)

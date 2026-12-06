@@ -26,7 +26,6 @@
 
 # Inner Makefile for tcl3270 (tcl-based scripted 3270 emulator), run in the object directory
 
-RM = rm -f
 CC = @CC@
 PYTHON = @PYTHON@
 
@@ -90,8 +89,5 @@ install.man: man
 
 clean:
 	$(RM) *.o fallbacks.c
-clobber: clean
-	$(RM) tcl3270 *.d *.man
 
-# Include auto-generated dependencies.
 -include $(TCL3270_OBJECTS:.o=.d)

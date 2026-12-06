@@ -44,8 +44,6 @@ all: $(TARBALL)
 
 clean:
 	$(RM) $(PAGES)
-clobber: clean
-	$(RM) $(TARBALL)
 
 # Rules for HTML files with the navigation bar.
 documentation.html: documentation-body.html mkpages.bash version.txt

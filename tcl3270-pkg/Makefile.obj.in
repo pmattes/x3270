@@ -26,7 +26,6 @@
 
 # Inner Makefile for tcl3270-pkg (Tcl package), run in the object directory
 
-RM = rm -f
 INSTALL = @INSTALL@
 INSTALL_DATA = @INSTALL_DATA@
 
@@ -49,5 +48,3 @@ install: all
 
 clean:
 	$(RM) tcl3270.tcl pkgIndex.tcl
-
-clobber: clean

@@ -26,7 +26,6 @@
 
 # Inner Makefile for b3270, run in the object directory
 
-RM = rm -f
 CC = @CC@
 PYTHON = @PYTHON@
 
@@ -87,8 +86,6 @@ install.man: man
 
 clean:
 	$(RM) *.o fallbacks.c
-clobber: clean
-	$(RM) b3270 *.d
 
 # Include auto-generated dependencies.
 -include $(B3270_OBJECTS:.o=.d)

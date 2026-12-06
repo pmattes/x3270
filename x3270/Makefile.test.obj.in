@@ -25,7 +25,6 @@
 
 # Inner Makefile for x3270 module testing, runs in the object directory
 
-RM = rm -f
 CC = @CC@
 
 all: test
@@ -55,8 +54,5 @@ font_family_test: $(FONT_FAMILY_OBJS)
 
 clean:
 	$(RM) *.o *.d
-
-clobber: clean
-	$(RM) scale_test km_expand_test font_family_test
 
 -include $(OBJS:.o=.d)

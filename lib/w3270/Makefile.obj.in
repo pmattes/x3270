@@ -50,7 +50,4 @@ favicon.c: mkicon.py favicon.ico
 clean:
 	$(RM) *.o favicon.c $(LIB3270)
 
-clobber: clean
-	$(RM) *.d
-
 -include $(OBJS:.o=.d)

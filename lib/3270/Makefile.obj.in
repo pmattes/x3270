@@ -28,7 +28,6 @@
 
 LIB3270 = lib3270.a
 
-RM = rm -f
 CC = @CC@
 PYTHON = @PYTHON@
 
@@ -63,8 +62,5 @@ favicon.c: mkicon.py favicon.ico
 
 clean:
 	$(RM) *.o favicon.c $(LIB3270)
-
-clobber: clean
-	$(RM) *.d
 
 -include $(OBJS:.o=.d)

@@ -143,7 +143,7 @@ x3270-clean c3270-clean s3270-clean b3270-clean tcl3270-clean tcl3270-pkg-clean 
 	$(MAKE) -C $(subst -clean,,$@) clean
 
 clobber:
-	rm -rf obj
+	rm -rf obj/@host@
 parts-clobber: @T_CLOBBER@
 unix-clobber: parts-clobber
 
@@ -199,8 +199,8 @@ ifneq (,$(filter x3270,@T_TEST@))
 x3270-module-test:
 	$(MAKE) -C x3270 -f Makefile.test test
 x3270-test: x3270-module-test
-x3270-test-clean x3270-test-clobber x3270-test-distclean:
-	$(MAKE) -C x3270 -f Makefile.test $(subst x3270-test-,,$@)
+x3270-module-test-clean x3270-module-test-clobber x3270-module-test-distclean:
+	$(MAKE) -C x3270 -f Makefile.test $(subst x3270-module-test-,,$@)
 endif
 pytests: @T_TEST@
 	$(RUNTESTS) $(PYTESTS)

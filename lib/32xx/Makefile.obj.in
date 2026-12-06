@@ -28,7 +28,6 @@
 
 LIB32XX = lib32xx.a
 
-RM = rm -f
 CC = @CC@
 AR = @AR@
 RANLIB = @RANLIB@
@@ -56,7 +55,5 @@ $(LIB32XX): $(OBJS) $(INCS)
 
 clean:
 	$(RM) *.o $(LIB32XX)
-clobber: clean
-	$(RM) *.d
 
 -include $(OBJS:.o=.d)

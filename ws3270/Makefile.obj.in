@@ -72,8 +72,4 @@ ws3270.exe: s3270.exe
 clean:
 	rm -f *.o fallbacks.c ws3270.exe.manifest
 
-clobber: clean
-	rm -f $(PROGS) *.d
-
-# Include auto-generated eependencies
 -include $(OBJS:.o=.d)

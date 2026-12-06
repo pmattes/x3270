@@ -49,8 +49,4 @@ base64_test: $(BASE64_OBJS)
 clean:
 	$(RM) *.o
 
-clobber: clean
-	$(RM) base64_test.exe
-	$(RM) $(LIB3270) *.d
-
 -include $(BASE64_OBJS:.o=.d)

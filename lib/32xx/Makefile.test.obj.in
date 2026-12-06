@@ -26,7 +26,6 @@
 
 # Inner Makefile for 32xx emulation library testing, run in the object directory
 
-RM = rm -f
 CC = @CC@
 
 all: test
@@ -63,8 +62,5 @@ xpopen_coverage: xpopen_test
 
 clean:
 	$(RM) *.o *.d *.gcda *.gcno *.gcov
-
-clobber: clean
-	$(RM) base64_test xpopen_test
 
 -include $(OBJS:.o=.d)

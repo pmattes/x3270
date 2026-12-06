@@ -26,7 +26,6 @@
 
 # Inner Makefile for playback utility, run in the object directory
 
-RM = rm -f
 CC = @CC@
 
 all: playback
@@ -45,8 +44,5 @@ playback: $(PLAYBACK_OBJECTS) $(DEP32XX)
 
 clean:
 	$(RM) *.o
-clobber: clean
-	$(RM) playback *.d
 
-# Include auto-generated dependencies.
 -include $(PLAYBACK_OBJECTS:.o=.d)

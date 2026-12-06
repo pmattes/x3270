@@ -56,8 +56,4 @@ mitm.exe: $(OBJECTS) mitm.o $(LIBDEPS)
 clean:
 	rm -f *.o fallbacks.c
 
-clobber: clean
-	rm -f $(PROGS) *.d
-
-# Include auto-generated eependencies
 -include $(OBJS:.o=.d)

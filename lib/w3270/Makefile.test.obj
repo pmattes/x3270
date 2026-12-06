@@ -74,10 +74,6 @@ catv_test: $(CATV_OBJS)
 clean:
 	$(RM) *.o
 
-clobber: clean
-	$(RM) json_test.exe bind_opts_test.exe utf8_test.exe uri_test.exe devname_test.exe catv_test.exe
-	$(RM) $(LIB3270) *.d
-
 -include $(JSON_OBJS:.o=.d)
 -include $(BIND_OPTS_OBJS:.o=.d)
 -include $(UTF8_OBJS:.o=.d)

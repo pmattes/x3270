@@ -66,8 +66,4 @@ wpr3287.exe: pr3287.exe
 clean:
 	rm -f *.o wpr3287.exe.manifest
 
-clobber: clean
-	rm -f wpr3287.exe pr3287.exe *.d
-
-# Include auto-generated dependencies.
 -include $(OBJS:.o=.d)
