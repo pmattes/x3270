@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Copyright (c) 2025 Paul Mattes.
+# Copyright (c) 2025-2026 Paul Mattes.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -61,7 +61,6 @@
 # cat <<EOF
 # const char *app = "$app";
 # const char *build = "$app v$version $builddate $user";
-# const char *app_defaults_version = "$adversion";
 # const char *cyear = "$cyear";
 # const char sccsid[] = "@(#)$app v$version $sccsdate $user";
 #
@@ -96,11 +95,10 @@ def mkversion(outfile_name: str, program: str, version_txt: str):
         ver[m.group(1)] = m.group(2)
     infile.close()
 
-    if not 'version' in ver or not 'adversion' in ver or not 'cyear' in ver:
+    if not 'version' in ver or not 'cyear' in ver:
         print('Missing fields(s) in version.txt', file = sys.stderr)
         exit(1)
     version = ver['version']
-    adversion = ver['adversion']
     cyear = ver['cyear']
 
     # Open the output file.
@@ -131,7 +129,6 @@ def mkversion(outfile_name: str, program: str, version_txt: str):
     # Print it all out.
     print(f'const char *app = "{program}";', file=outfile)
     print(f'const char *build = "{program} v{version} {builddate} {user}";', file=outfile)
-    print(f'const char *app_defaults_version = "{adversion}";', file=outfile)
     print(f'const char *cyear = "{cyear}";', file=outfile)
     print(f'const char sccsid[] = "@(#){program} v{version} {sccsdate} {user}";', file=outfile)
     print(file=outfile)
