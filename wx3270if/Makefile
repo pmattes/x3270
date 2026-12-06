@@ -1,4 +1,4 @@
-# Copyright (c) 2016-2025 Paul Mattes.
+# Copyright (c) 2016-2026 Paul Mattes.
 # All rights reserved.
 # 
 # Redistribution and use in source and binary forms, with or without
@@ -24,7 +24,9 @@
 # NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Makefile for x3270if
+# Windows Makefile for x3270if
+include ../Common/distclean.mk
+
 objdir = ../obj/$(HOST)/x3270if
 top = ../../..
 this = $(top)/wx3270if
@@ -37,6 +39,8 @@ MAKEINC = -I$(this) -I$(top)/Common -I$(top)/x3270if -I$(top)/Common/Win32
 
 all clean clobber: $(objdir)
 	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
+distclean: clobber
+	rm -rf $(DISTCLEAN_WINDOWS)
 
 $(objdir):
 	mkdir -p $(objdir)

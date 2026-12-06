@@ -25,6 +25,8 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Makefile for c3270
+include ../Common/distclean.mk
+
 top = ../../..
 objdir = ../obj/@host@/c3270
 this = $(top)/c3270
@@ -38,6 +40,8 @@ MAKEINC = -I$(this) -I$(top)/Common
 default: all
 all install install.man clean clobber: $(objdir)
 	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
+distclean: clobber
+	rm -rf $(DISTCLEAN_FILES)
 
 $(objdir):
 	mkdir -p $(objdir)

@@ -24,8 +24,7 @@
 # NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Makefile for tcl3270 (tcl-based scripted 3270 emulator)
-# Makefile.  Generated from Makefile.in by configure.
+# Inner Makefile for tcl3270 (tcl-based scripted 3270 emulator), run in the object directory
 
 RM = rm -f
 CC = @CC@

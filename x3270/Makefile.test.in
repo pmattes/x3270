@@ -23,7 +23,9 @@
 # OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Makefile for x3270 testing
+# Makefile for x3270 module testing
+include ../Common/distclean.mk
+
 objdir = ../obj/@host@/x3270/test
 top = ../../../..
 this = $(top)/x3270
@@ -37,6 +39,8 @@ MAKEINC = -I$(this) -I$(top)/Common
 default: all
 all test clean clobber: $(objdir)
 	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.test.obj $@
+distclean: clobber
+	rm -rf Makefile.test Makefile.test.obj $(DISTCLEAN_CONFIGURE)
 
 $(objdir):
 	mkdir -p $(objdir)

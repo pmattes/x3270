@@ -1,0 +1,95 @@
+<html>
+<head>
+<title>mitm Manual Page</title>
+<link HREF="http://www.w3.org/StyleSheets/Core/Steely" TYPE="text/css" REL="stylesheet">
+</head>
+<body>
+<h1>mitm Manual Page</h1>
+<hr>
+<p><b>Note:</b> This page is no longer being maintained for mitm 4.0 and later.
+Please refer to the <a href="https://x3270.miraheze.org/wiki/Main_Page">the x3270 Wiki</a> for up-to-date documentation.</p>
+<hr>
+<h2>Contents</h2>
+<blockquote>
+<a HREF="#Name">Name</a><br>
+<a HREF="#Synopsis">Synopsis</a><br>
+<a HREF="#Description">Description</a><br>
+<a HREF="#Options">Options</a><br>
+<a HREF="#Example">Example</a><br>
+<a HREF="#See-Also">See Also</a><br>
+<a HREF="#Copyrights">Copyrights</a><br>
+<a HREF="#Version">Version</a><br>
+</blockquote>
+<a NAME="Name"></a><h2>Name</h2>
+mitm - network stream trace facility
+<a NAME="Synopsis"></a><h2>Synopsis</h2>
+<b>mitm</b> [-p <i>listenport</i>] [-f <i>outfile</i>]
+<a NAME="Description"></a><h2>Description</h2>
+<b>mitm</b> is a proxy server that traces the data passing through it.
+It supports the Sun <i>passthru</i> protocol, where the client writes the
+desired host name and port, separated by a space and terminated by a carriage
+return and line feed, at the beginning of the session.
+<p>
+Network data is written in hexadecimal to the specified file.
+<p>
+The name is derived from its position in the network stream: the man in the
+middle.
+<a NAME="Options"></a><h2>Options</h2>
+<dt><b>-p</b> <i>listenport</i></dt><dd>
+Specifies the port to listen on.
+The default port is 4200.
+<dt><b>-f</b> <i>outfile</i></dt><dd>
+Specifies the trace file to create.
+The default is
+/tmp/mitm.<i>pid</i>.
+<a NAME="Example"></a><h2>Example</h2>
+The emulator command-line option to route connection through <b>mitm</b>
+is:
+<p>
+<blockquote>-proxy passthru:127.0.0.1:4200</blockquote>
+<a NAME="See-Also"></a><h2>See Also</h2>
+<a HREF="s3270-man.html">s3270(1)</a>, 
+<a HREF="x3270-man.html">x3270(1)</a>, <a HREF="c3270-man.html">c3270(1)</a>
+<a NAME="Copyrights"></a><h2>Copyrights</h2>
+Copyright &copy; 2018-2026, Paul Mattes.
+<br>
+All rights reserved.
+<p>
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+<dl>
+<dt>*</dt><dd>
+Redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+<dt>*</dt><dd>
+Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+<dt>*</dt><dd>
+Neither the name of Paul Mattes nor the names of his contributors may be used
+to endorse or promote products derived from this software without specific
+prior written permission.
+</dl>
+
+<p>
+THIS SOFTWARE IS PROVIDED BY PAUL MATTES
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL PAUL MATTES
+BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
+ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+<a NAME="Version"></a><h2>Version</h2>
+mitm 4.7pre1
+<hr>
+<i>
+This HTML document and the accompanying troff document were generated with
+a set of write-only <b>m4</b> macros and the powerful <b>vi</b> editor.
+<br>Last modified 05 December 2026.
+</i>
+</body>
+</html>

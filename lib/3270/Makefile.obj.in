@@ -1,4 +1,4 @@
-# Copyright (c) 1999-2025 Paul Mattes.
+# Copyright (c) 1999-2026 Paul Mattes.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -24,7 +24,7 @@
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-# Makefile for 3270 emulation library
+# Inner Makefile for 3270 emulation library, run in the object directory.
 
 LIB3270 = lib3270.a
 

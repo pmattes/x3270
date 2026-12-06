@@ -54,3 +54,4 @@ clean:
 
 clobber: clean
 	$(RM) $(FILES)
+distclean: clobber

@@ -1,4 +1,4 @@
-# Copyright (c) 2016-2025 Paul Mattes.
+# Copyright (c) 2016-2026 Paul Mattes.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -25,6 +25,8 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Makefile for lib3270stubs
+include ../../Common/distclean.mk
+
 objdir = ../../obj/@host@/lib3270stubs
 top = ../../..
 this = $(top)/lib/3270stubs
@@ -38,6 +40,8 @@ MAKEINC = -I$(top)/Common -I$(this)
 default: all
 all clean clobber: $(objdir)
 	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
+distclean: clobber
+	rm -rf $(DISTCLEAN_FILES)
 
 $(objdir):
 	mkdir -p $(objdir)

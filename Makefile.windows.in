@@ -1,4 +1,4 @@
-# Copyright (c) 2015-2025 Paul Mattes.
+# Copyright (c) 2015-2026 Paul Mattes.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -25,6 +25,7 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Top-level Windows Makefile for suite3270.
+include Common/distclean.mk
 
 all: @T_ALL@
 windows: all
@@ -48,10 +49,15 @@ endif
 ifdef M1
 	@echo "  <program>-clean     remove <program> intermediate files"
 endif
-	@echo " clobber              remove all derived files"
-	@echo "  lib-clobber         remove library derived files"
+	@echo " clobber              'clean' plus derived files"
+	@echo "  lib-clobber         lib-clean plus derived files"
 ifdef M1
-	@echo "  <program>-clobber   remove <program> derived files"
+	@echo "  <program>-clobber   <program>-clean plus derived files"
+endif
+	@echo " distclean            'clobber' plus configure-related files"
+	@echo "  lib-distclean       lib-clobber plus configure-related files"
+ifdef M1
+	@echo "  <program>-distclean <program>-clobber plus configure-related files"
 endif
 ifdef WINHOST
 	@echo " test                 run unit and integration tests"
@@ -116,7 +122,7 @@ pr3287 mitm: lib32xx
 x3270if:
 	$(MAKE) -C w$@
 
-# Clean and clobber targets.
+# Clean clobber, and distclean targets.
 clean: @T_CLEAN@
 windows-clean: clean
 
@@ -153,7 +159,30 @@ s3270-clobber b3270-clobber pr3287-clobber x3270if-clobber playback-clobber mitm
 
 lib-test-clobber: lib3270-test-clobber lib32xx-test-clobber
 lib3270-test-clobber lib32xx-test-clobber:
-	$(MAKE) -C $(call wlb,-test-clobber,$@) -f Makefile.test clean
+	$(MAKE) -C $(call wlb,-test-clobber,$@) -f Makefile.test clobber
+
+distclean: clobber parts-distclean lib-distclean self-distclean
+parts-distclean: @T_DISTCLEAN@
+windows-distclean: parts-distclean
+
+lib-distclean: lib3270-distclean lib3270i-distclean lib32xx-distclean lib3270stubs-distclean libexpat-distclean
+lib3270-distclean lib3270i-distclean lib32xx-distclean lib3270stubs-distclean:
+	$(MAKE) -C $(call wlb,-distclean,$@) distclean
+libexpat-distclean:
+	$(MAKE) -C lib/libexpat distclean
+
+wc3270-distclean:
+	$(MAKE) -C wc3270 distclean
+s3270-distclean b3270-distclean pr3287-distclean x3270if-distclean playback-distclean mitm-distclean:
+	$(MAKE) -C $(call wx,-distclean,$@) distclean
+
+lib-test-distclean: lib3270-test-distclean lib32xx-test-distclean
+lib3270-test-distclean lib32xx-test-distclean:
+	$(MAKE) -C $(call wlb,-test-distclean,$@) -f Makefile.test distclean
+
+# A little scary: Delete this file. :-(
+self-distclean:
+	rm -rf $(firstword $(MAKEFILE_LIST)) $(DISTCLEAN_CONFIGURE)
 
 ifdef WINHOST
 # Test targets.

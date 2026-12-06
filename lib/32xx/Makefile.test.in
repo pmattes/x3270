@@ -25,6 +25,8 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Makefile for lib32xx testing
+include ../../Common/distclean.mk
+
 objdir = ../../obj/@host@/lib32xx/test
 top = ../../../..
 this = $(top)/lib/32xx
@@ -38,6 +40,8 @@ MAKEINC = -I$(top)/Common -I$(this)
 default: all
 all test coverage clean clobber: $(objdir)
 	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.test.obj $@
+distclean: clobber
+	rm -rf $(DISTCLEAN_TFILES)
 
 $(objdir):
 	mkdir -p $(objdir)

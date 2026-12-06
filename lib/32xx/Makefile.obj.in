@@ -24,7 +24,7 @@
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-# Makefile for 3270/3287 emulation common library
+# Inner Makefile for 3270/3287 emulation common library, run in the object directory
 
 LIB32XX = lib32xx.a
 

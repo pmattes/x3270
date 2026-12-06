@@ -1,4 +1,4 @@
-# Copyright (c) 2007-2025 Paul Mattes.
+# Copyright (c) 2007-2026 Paul Mattes.
 # All rights reserved.
 # 
 # Redistribution and use in source and binary forms, with or without
@@ -24,7 +24,7 @@
 # NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Windows makefile for playback
+# Inner Windows makefile for playback, runs in the object directory
 
 XCPPFLAGS = $(WIN32_FLAGS) -I$(THIS) -I$(TOP)/include
 override CFLAGS += $(EXTRA_FLAGS) -g -Wall -Werror -MMD -MP $(XCPPFLAGS)

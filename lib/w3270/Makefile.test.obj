@@ -24,7 +24,7 @@
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-# Windows makefile for 3270 emulation library testing
+# Inner Windows makefile for 3270 emulation library testing, run in the object directory
 
 all: test
 

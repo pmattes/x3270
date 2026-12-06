@@ -24,7 +24,7 @@
 # NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Makefile for mitm (man-in-the-middle tracing daemon)
+# Inner Makefile for mitm (man-in-the-middle tracing daemon), run in the object directory
 
 RM = rm -f
 CC = @CC@

@@ -1,4 +1,4 @@
-# Copyright (c) 2016-2025 Paul Mattes.
+# Copyright (c) 2016-2026 Paul Mattes.
 # All rights reserved.
 # 
 # Redistribution and use in source and binary forms, with or without
@@ -25,6 +25,8 @@
 # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Makefile for Windows s3270
+include ../Common/distclean.mk
+
 objdir = ../obj/$(HOST)/s3270
 top = ../../..
 this = $(top)/ws3270
@@ -37,6 +39,8 @@ MAKEINC = -I$(this) -I$(top)/Common -I$(top)/Common/Win32
 
 all clean clobber: $(objdir)
 	$(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
+distclean: clobber
+	rm -rf $(DISTCLEAN_WINDOWS)
 
 $(objdir):
 	mkdir -p $(objdir)
