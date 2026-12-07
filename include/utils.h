@@ -102,6 +102,7 @@ void llist_unlink(llist_t *element);
 
 #define LLIST_INIT(head)	{ &head, &head }
 
+/* Macro to walk a linked list */
 #define FOREACH_LLIST(head, elt, type) { \
     llist_t *_elt; \
     llist_t *_next; \
@@ -110,6 +111,27 @@ void llist_unlink(llist_t *element);
 	(elt) = (type)(void *)_elt;
 
 #define FOREACH_LLIST_END(head, elt, type) \
+    } \
+}
+
+/* Macro to walk a linked list from element 'start' back around to 'start', forward or backward. */
+typedef enum {
+    WL_FORWARD,
+    WL_BACKWARD
+} wl_t;
+#define WALK_LLIST_FROM(head, start, elt, type, direction) { \
+    llist_t *_start_list = (llist_t *)(start); \
+    llist_t *_elt; \
+    llist_t *_next; \
+    for (_elt = ((direction) == WL_FORWARD)? (_start_list)->next: (_start_list)->prev; \
+	    _elt != _start_list; \
+	    _elt = _next) { \
+	_next = ((direction) == WL_FORWARD)? (_elt)->next: (_elt)->prev; \
+	if (_elt == head) { \
+	    continue; \
+	} \
+	(elt) = (type)(void *)_elt;
+#define WALK_LLIST_FROM_END(head, start, elt, type, direction) \
     } \
 }
 

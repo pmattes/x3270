@@ -70,7 +70,7 @@
 
 /* Sensitivity record. */
 typedef struct sr {
-    struct sr *next;
+    llist_t link;
     Widget w;
     bool *bvar1;
     bool bval1;
@@ -86,8 +86,7 @@ typedef struct sr {
 struct dctx {
     struct dctx *next;		/* linkage */
     Widget shell;		/* client shell */
-    sr_t *srp;			/* head of sr_t list */
-    sr_t *sr_last;		/* tail of sr_t list */
+    llist_t srp_list;		/* sr_t list */
     Widget focus_widget;	/* widget to give focus to */
 };
 
@@ -102,7 +101,7 @@ bool s_false = false;
 
 /* Statics. */
 static dctx_t dctx_list = NULL;
-static void focus_next(dctx_t dctx, sr_t *s);
+static void focus_next_prev(dctx_t dctx, sr_t *s, wl_t direction);
 
 #define NS 5
 static struct {
@@ -130,11 +129,10 @@ dialog_destroy_callback(Widget w, XtPointer client_data, XtPointer call_data _is
     }
 
     /* Free the sensitivity records. */
-    if ((*dctxp)->srp != NULL) {
-	sr_t *next = NULL;
-	for (sr_t *s = (*dctxp)->srp; s != NULL; s = next) {
-	    XtFree((XtPointer)s);
-	}
+    while (!llist_isempty(&(*dctxp)->srp_list)) {
+	sr_t *s = (sr_t *)(*dctxp)->srp_list.next;
+	llist_unlink(&s->link);
+	XtFree((XtPointer)s);
     }
 
     /* Take the dctx out of the list and free it. */
@@ -165,6 +163,7 @@ dialog_alloc(Widget shell, Widget focus, dctx_t *dctxp)
 {
     *dctxp = (dctx_t)XtCalloc(1, sizeof(struct dctx));
     (*dctxp)->shell = shell;
+    llist_init(&(*dctxp)->srp_list);
     (*dctxp)->focus_widget = focus;
     (*dctxp)->next = dctx_list;
     dctx_list = *dctxp;
@@ -315,13 +314,8 @@ dialog_register_sensitivity(dctx_t dctx, Widget w,
     s->has_focus = false;
 
     /* Append it to the chain. */
-    s->next = NULL;
-    if (dctx->sr_last != NULL) {
-	dctx->sr_last->next = s;
-    } else {
-	dctx->srp = s;
-    }
-    dctx->sr_last = s;
+    llist_init(&s->link);
+    LLIST_APPEND(&s->link, dctx->srp_list);
 
     /* Set up the initial widget sensitivity. */
     if (bvar1 == NULL) {
@@ -344,7 +338,7 @@ dialog_check_sensitivity(dctx_t dctx, bool *bvar)
 {
     sr_t *s;
 
-    for (s = dctx->srp; s != NULL; s = s->next) {
+    FOREACH_LLIST(&dctx->srp_list, s, sr_t *) {
 	if (s->bvar1 == bvar || s->bvar2 == bvar || s->bvar3 == bvar) {
 	    bool f;
 
@@ -359,47 +353,43 @@ dialog_check_sensitivity(dctx_t dctx, bool *bvar)
 
 	    /* If it is now insensitive, move the focus. */
 	    if (!f && s->is_value && s->has_focus) {
-		focus_next(dctx, s);
+		focus_next_prev(dctx, s, WL_FORWARD);
 	    }
 	}
-    }
+    } FOREACH_LLIST_END(&dctx->srp_list, s, sr_t *);
 }
 
-/* Move the input focus to the next sensitive value field. */
+/**
+ * @brief Move the input focus to the next or previous sensitive value field.
+ *
+ * @param[in] dctx	Dialog context
+ * @param[in] s		Sensitivity record
+ * @param[in] direction	Search direction
+ */
 static void
-focus_next(dctx_t dctx, sr_t *s)
+focus_next_prev(dctx_t dctx, sr_t *s, wl_t direction)
 {
-    sr_t *t;
-    bool sen;
-
     /* Defocus this widget. */
     s->has_focus = false;
     XawTextDisplayCaret(s->w, False);
 
-    /* Search after. */
-    for (t = s->next; t != NULL; t = t->next) {
+    /* Search forward or backward, wrapping. */
+    sr_t *t;
+    bool found = false;
+    WALK_LLIST_FROM(&dctx->srp_list, s, t, sr_t *, direction) {
 	if (t->is_value) {
+	    bool sen;
+
 	    XtVaGetValues(t->w, XtNsensitive, &sen, NULL);
 	    if (sen) {
+		found = true;
 		break;
 	    }
 	}
-    }
-
-    /* Wrap and search before. */
-    if (t == NULL) {
-	for (t = dctx->srp; t != s && t != NULL; t = t->next) {
-	    if (t->is_value) {
-		XtVaGetValues(t->w, XtNsensitive, &sen, NULL);
-		if (sen) {
-		    break;
-		}
-	    }
-	}
-    }
+    } WALK_LLIST_FROM_END(&dctx->srp_list, s, t, sr_t *, direction);
 
     /* Move the focus. */
-    if (t != NULL && t != s) {
+    if (found) {
 	t->has_focus = true;
 	XawTextDisplayCaret(t->w, true);
 	if (dctx->focus_widget) {
@@ -575,23 +565,51 @@ find_dctx_for_widget(Widget w)
     return dctx;
 }
 
-/* Proceed to the next input field. */
-void
-PA_dialog_next_xaction(Widget w, XEvent *event _is_unused,
-	String *parms _is_unused, Cardinal *num_parms _is_unused)
+/**
+ * @brief Common logic for PA_dialog_{next,prev}().
+ *
+ * @param[in] w		Widget in question
+ * @param[in] direction	Search direction
+ */
+static void
+dialog_next_prev(Widget w, wl_t direction)
 {
     dctx_t dctx = find_dctx_for_widget(w);
     if (dctx == NULL) {
 	return;
     }
 
-    /* Go to the next widget. */
-    for (sr_t *s = dctx->srp; s != NULL; s = s->next) {
+    /* Go to the next or previous widget. */
+    sr_t *s;
+    FOREACH_LLIST(&dctx->srp_list, s, sr_t *) {
 	if (s->w == w) {
-	    focus_next(dctx, s);
+	    focus_next_prev(dctx, s, direction);
 	    return;
 	}
-    }
+    } FOREACH_LLIST_END(&dctx->srp_list, s, sr_t *);
+}
+
+/* Proceed to the next input field. */
+void
+PA_dialog_next_xaction(Widget w, XEvent *event _is_unused,
+	String *parms _is_unused, Cardinal *num_parms _is_unused)
+{
+    dialog_next_prev(w, WL_FORWARD);
+}
+
+/**
+ * @brief Move to the previous input field.
+ *
+ * @param[in] w		Widget that received the event
+ * @param[in] event	Unused
+ * @param[in] parms	Unused
+ * @param[in] num_parms	Unused
+ */
+void
+PA_dialog_previous_xaction(Widget w, XEvent *event _is_unused,
+	String *parms _is_unused, Cardinal *num_parms _is_unused)
+{
+    dialog_next_prev(w, WL_BACKWARD);
 }
 
 /* Set keyboard focus to an input field. */
@@ -604,10 +622,9 @@ PA_dialog_focus_xaction(Widget w, XEvent *event _is_unused,
 	return;
     }
 
-    sr_t *s;
-
     /* Remove the focus from the widget that has it now. */
-    for (s = dctx->srp; s != NULL; s = s->next) {
+    sr_t *s;
+    FOREACH_LLIST(&dctx->srp_list, s, sr_t *) {
 	if (s->has_focus) {
 	    if (s->w == w) {
 		return;
@@ -616,15 +633,17 @@ PA_dialog_focus_xaction(Widget w, XEvent *event _is_unused,
 	    XawTextDisplayCaret(s->w, False);
 	    break;
 	}
-    }
+    } FOREACH_LLIST_END(&dctx->srp_list, s, sr_t *);
 
     /* Find this object. */
-    for (s = dctx->srp; s != NULL; s = s->next) {
+    bool found = false;
+    FOREACH_LLIST(&dctx->srp_list, s, sr_t *) {
 	if (s->w == w) {
+	    found = true;
 	    break;
 	}
-    }
-    if (s == NULL) {
+    } FOREACH_LLIST_END(&dctx->srp_list, s, sr_t *);
+    if (!found) {
 	return;
     }
 
@@ -674,7 +693,8 @@ save_dstate(dctx_t dctx)
         Widget child = cw->composite.children[i];
 	change_t *change = &ret->changes[i];
 
-	for (sr_t *s = dctx->srp; s != NULL; s = s->next) {
+	sr_t *s;
+	FOREACH_LLIST(&dctx->srp_list, s, sr_t *) {
 	    if (s->w == child) {
 		if (s->is_value) {
 		    if (first_value == NULL) {
@@ -695,7 +715,7 @@ save_dstate(dctx_t dctx)
 		}
 		break;
 	    }
-	}
+	} FOREACH_LLIST_END(&dctx->srp_list, s, sr_t *);
     }
 
     /* If none of the values appear to have focus, set the first one. */
@@ -734,7 +754,8 @@ restore_dstate(dstate_t dstate, dctx_t dctx)
 	    XawTextSetInsertionPoint(child, change->insertion_point);
 	}
 	if (change->has_focus) {
-	    for (sr_t *s = dctx->srp; s != NULL; s = s->next) {
+	    sr_t *s;
+	    FOREACH_LLIST(&dctx->srp_list, s, sr_t *) {
 		if (s->has_focus && s->w != child) {
 		    XawTextDisplayCaret(s->w, False);
 		    s->has_focus = false;
@@ -742,7 +763,7 @@ restore_dstate(dstate_t dstate, dctx_t dctx)
 		if (s->w == child) {
 		    s->has_focus = True;
 		}
-	    }
+	    } FOREACH_LLIST_END(&dctx->srp_list, s, sr_t *);
 	    XawTextDisplayCaret(child, True);
 	    XtSetKeyboardFocus(dctx->focus_widget, child);
 	}
