@@ -189,6 +189,7 @@ static XtActionsRec xactions[] = {
     { PA_PFX "dialog-copy", PA_dialog_copy_xaction },
     { PA_PFX "dialog-focus", PA_dialog_focus_xaction },
     { PA_PFX "dialog-next",	PA_dialog_next_xaction },
+    { PA_PFX "dialog-previous",	PA_dialog_previous_xaction },
     { PA_PFX "EnterLeave",	PA_EnterLeave_xaction },
     { PA_PFX "Expose",	PA_Expose_xaction },
     { PA_PFX "Focus",	PA_Focus_xaction },

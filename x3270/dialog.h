@@ -65,6 +65,8 @@ void PA_dialog_focus_xaction(Widget w, XEvent *event, String *parms,
 	Cardinal *num_parms);
 void PA_dialog_next_xaction(Widget w, XEvent *event, String *parms,
 	Cardinal *num_parms);
+void PA_dialog_previous_xaction(Widget w, XEvent *event, String *parms,
+	Cardinal *num_parms);
 
 typedef struct dstate *dstate_t;
 dstate_t save_dstate(dctx_t dctx);

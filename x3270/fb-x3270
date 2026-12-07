@@ -1345,7 +1345,8 @@ x3270.aboutStatusPopup*translations:	#override \n\
 x3270.kmPopup*translations:		#override \n\
 	<Key>Return:			PA-confirm()
 x3270.ftPopup*value.translations:	#override \n\
-	<Key>Return:			PA-dialog-next()\n\
+	<Key>Return:			PA-confirm()\n\
+	Shift<Key>Tab:			PA-dialog-previous()\n\
 	<Key>Tab:			PA-dialog-next()\n\
 	<Btn1Down>:			PA-dialog-focus() select-start()\n\
 	Ctrl<Key>U:			select-all(DUMMY) delete-selection()\n\
@@ -1357,7 +1358,8 @@ x3270.ftOverwritePopup*translations:	#override \n\
 	<Key>Return:			PA-confirm()\n\
 	<Key>Escape:			PA-cancel()
 x3270.idlePopup*value.translations:	#override \n\
-	<Key>Return:			PA-dialog-next()\n\
+	<Key>Return:			PA-confirm()\n\
+	Shift<Key>Tab:			PA-dialog-previous()\n\
 	<Key>Tab:			PA-dialog-next()\n\
 	<Btn1Down>:			PA-dialog-focus() select-start()\n\
 	Ctrl<Key>U:			select-all(DUMMY) delete-selection()\n\
