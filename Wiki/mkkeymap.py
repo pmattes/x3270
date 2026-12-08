@@ -29,19 +29,17 @@
 
 import argparse
 import json
-import json
 from pathlib import Path
 import re
 import sys
-from typing import List
-from unittest import case
 
 ENTRY_RE = re.compile(r'\s*(:?[^:]+)\s*?:\s*(.*)')
 ACTIONS_RE = re.compile(r'([A-Za-z][A-Za-z0-9-_]*)\(([^()]*)\)')
 specific = { 'SelectDown', 'SelectUp', 'Cut' }
+column1 = { 'x3270': 'Event', 'wc3270': 'Key', 'c3270': 'Keys',}
 
 # Extract the text selected by (or not selected by) an #ifdef _WIN32
-def do_win32_ifdef(text: List[str], condition: bool) -> List[str]:
+def do_win32_ifdef(text: list[str], condition: bool) -> list[str]:
     ret = []
     skip = False
     for line in text:
@@ -58,14 +56,15 @@ def do_win32_ifdef(text: List[str], condition: bool) -> List[str]:
             ret.append(line)
     return ret
 
+# Parse the actions for a keymap entry.
 def parse_actions(actions: str, lno: int) -> list[tuple[str, str]]:
     res = ACTIONS_RE.findall(actions)
     if not res:
         raise RuntimeError(f'Invalid action format: \'{actions}\' at line {lno}')
     return res
 
-# Generate one keymap
-def generate_keymap(text: List[str], section: str, emulator: str) -> str:
+# Generate one keymap for x3270-based emulators.
+def generate_one_xc_keymap(text: list[str], section: str, emulator: str) -> str:
     at_map = False
     map = []
     lno = 0
@@ -82,20 +81,20 @@ def generate_keymap(text: List[str], section: str, emulator: str) -> str:
         if not res:
             raise RuntimeError(f'Invalid keymap entry format: \'{line}\' at line {lno}')
         event, actions = res.groups()
-        map.append((event + ':', parse_actions(actions, lno)))
+        map.append((event, parse_actions(actions, lno)))
         if not more:
             break
     if len(map) == 0:
         return None
-    widest = max(len(entry[0]) for entry in map)
-    ret = []
+    rx = f'{{| class="wikitable"\n|-\n! {column1[emulator]} !! Actions'
     for entry in map:
         actions = []
         for action, args in entry[1]:
             action_str = f'{action}()_action ({emulator})' if action in specific else f'{action}()_action'
             actions.append(f'[[{action_str}|{action}]]({args})')
-        ret.append(f' {entry[0]:{widest + 1}}{" ".join(actions)}')
-    return '\n'.join(ret)
+        rx += f'\n|-\n| {entry[0]} || {" ".join(actions)}'
+    rx += '\n|}'
+    return rx
 
 # Sort a wx3270 keymap entry by key name.
 def sort_wx3270_keymap(key: str) -> str:
@@ -112,7 +111,7 @@ def sort_wx3270_keymap(key: str) -> str:
     return key
 
 # Parse a wx3270 keymap.
-def parse_wx3270_keymap(input_file: Path) -> list[tuple[str, list[str]], list[str], bool, str]:
+def parse_wx3270_keymap(input_file: Path) -> list[tuple[str, list[str], list[str], bool, str]]:
     config = json.loads(input_file.read_text(encoding='utf-8-sig'))
     keymap = config['KeyboardMap']
     # Each element of res is a tuple of (key/scancode, modifiers, exact, modes, actions)
@@ -147,7 +146,7 @@ def parse_wx3270_keymap(input_file: Path) -> list[tuple[str, list[str]], list[st
     return res
 
 # Generate one wx3270 keymap Wiki page section.
-def generate_one_wx3270_keymap(entries: list[tuple[str, list[str]], list[str], bool, str]) -> str:
+def generate_one_wx3270_keymap(entries: list[tuple[str, list[str], list[str], bool, str]]) -> str:
     ret = '''{| class="wikitable"
 |-
 ! Modifiers !! Key or Scan code !! Exact Match !! Actions'''
@@ -191,6 +190,31 @@ def generate_wx3270_keymap(input_file: Path) -> str:
 
     return ret
 
+# Generate a keymap Wiki page for one of x3270-based emulators.
+def generate_xc_keymap(input_file: Path, emulator: str) -> str:
+    text = Path(input_file).read_text().splitlines()
+    if emulator == 'wc3270':
+        text = do_win32_ifdef(text, True)
+    elif emulator == 'c3270':
+        text = do_win32_ifdef(text, False)
+    
+    # Generate the keymaps successfully before we touch the output file.
+    base = generate_one_xc_keymap(text, f'x3270.keymap.base', emulator)
+    m3270 = generate_one_xc_keymap(text, f'x3270.keymap.base.3270', emulator)
+    nvt = generate_one_xc_keymap(text, f'x3270.keymap.base.nvt', emulator)
+
+    # Dump the output.
+    ret = '[[Category:Keymaps]]\n'
+    ret += '== Base keymap ==\n'
+    ret += base + '\n'
+    if m3270:
+        ret += '== Additional 3270-mode mappings ==\n'
+        ret += m3270 + '\n'
+    if nvt:
+        ret += '== Additional NVT-mode mappings ==\n'
+        ret += nvt + '\n'
+
+    return ret
 
 # Generate a default keymap Wiki page.
 def main() -> None:
@@ -202,34 +226,11 @@ def main() -> None:
 
     if args.emulator == 'wx3270':
         output = generate_wx3270_keymap(args.input_file)
-        if args.output_file:
-            sys.stdout = open(args.output_file, 'w')
-        print(output)
-        return
-
-    text = Path(args.input_file).read_text().splitlines()
-    if args.emulator == 'wc3270':
-        text = do_win32_ifdef(text, True)
-    elif args.emulator == 'c3270':
-        text = do_win32_ifdef(text, False)
-
-    # Generate the keymaps successfully before we touch the output file.
-    base = generate_keymap(text, f'x3270.keymap.base', args.emulator)
-    m3270 = generate_keymap(text, f'x3270.keymap.base.3270', args.emulator)
-    nvt = generate_keymap(text, f'x3270.keymap.base.nvt', args.emulator)
-
-    # Dump the output.
+    else:
+        output = generate_xc_keymap(args.input_file, args.emulator)
     if args.output_file:
         sys.stdout = open(args.output_file, 'w')
-    print('[[Category:Keymaps]]')
-    print('== Base keymap ==')
-    print(base)
-    if m3270:
-        print('== Additional 3270-mode mappings ==')
-        print(m3270)
-    if nvt:
-        print('== Additional NVT-mode mappings ==')
-        print(nvt)
+    print(output)
 
 if __name__ == '__main__':
     try:
