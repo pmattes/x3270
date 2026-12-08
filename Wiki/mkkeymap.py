@@ -172,7 +172,7 @@ def generate_wx3270_keymap(input_file: Path) -> str:
     m3270 = [entry for entry in keymap_entries if '3270' in entry[3]]
     nvt = [entry for entry in keymap_entries if 'NVT' in entry[3]]
     apl = [entry for entry in keymap_entries if 'APL' in entry[3]]
-    ret = '[[Category:Keymaps]]'
+    ret = '{{DISPLAYTITLE:wc3270/Default_keymap}}[[Category:Keymaps]]'
 
     if base:
         ret += '\n== Base keymap ==\n'
@@ -204,7 +204,7 @@ def generate_xc_keymap(input_file: Path, emulator: str) -> str:
     nvt = generate_one_xc_keymap(text, f'x3270.keymap.base.nvt', emulator)
 
     # Dump the output.
-    ret = '[[Category:Keymaps]]\n'
+    ret = '{{DISPLAYTITLE:' + emulator + '/Default_keymap}}[[Category:Keymaps]]\n'
     ret += '== Base keymap ==\n'
     ret += base + '\n'
     if m3270:
