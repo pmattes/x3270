@@ -330,7 +330,7 @@ generate_fallbacks(char *session, bool mono)
     char *building_line = NULL;
     while ((token = strtok(s, "\n")) != NULL) {
 	s = NULL;
-	while (*token && isspace(*token)) {
+	while (*token && isspace((unsigned char)*token)) {
 	    token++;
 	}
 	if (!*token || (!line_continue && *token == '!')) {
