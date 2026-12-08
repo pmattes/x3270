@@ -26,7 +26,8 @@
 
 # Inner Makefile for Wiki, run in the object directory
 
-FILES = Downloads.mw Release_Notes.mw x3270_Default_keymap.mw c3270_Default_keymap.mw wc3270_Default_keymap.mw
+FILES = Downloads.mw Release_Notes.mw x3270_Default_keymap.mw c3270_Default_keymap.mw \
+	wc3270_Default_keymap.mw wx3270_Default_keymap.mw
 
 all: $(FILES)
 
@@ -48,5 +49,8 @@ c3270_Default_keymap.mw: $(TOP)/Common/fb-c3270 $(THIS)/mkkeymap.py
 
 wc3270_Default_keymap.mw: $(TOP)/Common/fb-c3270 $(THIS)/mkkeymap.py
 	$(PYTHON) $(THIS)/mkkeymap.py --input $< --emulator wc3270 --output $@
+
+wx3270_Default_keymap.mw: $(THIS)/Default.wx3270 $(THIS)/mkkeymap.py
+	$(PYTHON) $(THIS)/mkkeymap.py --input $< --emulator wx3270 --output $@
 
 clean:

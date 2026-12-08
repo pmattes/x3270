@@ -28,10 +28,13 @@
 # Generate a Wiki page for the x3270 default keymap.
 
 import argparse
+import json
+import json
 from pathlib import Path
 import re
 import sys
 from typing import List
+from unittest import case
 
 ENTRY_RE = re.compile(r'\s*(:?[^:]+)\s*?:\s*(.*)')
 ACTIONS_RE = re.compile(r'([A-Za-z][A-Za-z0-9-_]*)\(([^()]*)\)')
@@ -94,6 +97,101 @@ def generate_keymap(text: List[str], section: str, emulator: str) -> str:
         ret.append(f' {entry[0]:{widest + 1}}{" ".join(actions)}')
     return '\n'.join(ret)
 
+# Sort a wx3270 keymap entry by key name.
+def sort_wx3270_keymap(key: str) -> str:
+    # Scan codes come first, sorted by their numeric value.
+    if key.startswith('Scan '):
+        return f'{int(key[5:]):08d}'
+    # Data keys, which are one character long, come next.
+    if len(key) == 1:
+        return f'1{key}'
+    # Function keys, which start with 'F' followed by a number, come next.
+    if key.startswith('F') and key[1:].isdigit():
+        return f'2{int(key[1:]):08d}'
+    # Other keys come last, sorted lexicographically.
+    return key
+
+# Parse a wx3270 keymap.
+def parse_wx3270_keymap(input_file: Path) -> list[tuple[str, list[str]], list[str], bool, str]:
+    config = json.loads(input_file.read_text(encoding='utf-8-sig'))
+    keymap = config['KeyboardMap']
+    # Each element of res is a tuple of (key/scancode, modifiers, exact, modes, actions)
+    res = []
+    for key, value in keymap.items():
+        k, mods = key.split(maxsplit=1)
+        if k.startswith('Scan'):
+            k = 'Scan ' + str(int(k[4:], base=16))
+        if re.match(r'D[0-9]+', k):
+            k = k[1:]
+        m = [x.strip() for x in mods.split(',')]
+        modifiers = []
+        modes = []
+        for mod in m:
+            match mod:
+                case 'Mode3270':
+                    modes.append('3270')
+                case 'ModeNvt':
+                    modes.append('NVT')
+                case 'Apl':
+                    modes.append('APL')
+                case 'None':
+                    pass
+                case _:
+                    modifiers.append(mod)
+        actions = value['Actions']
+        if actions == '!':
+            actions = 'ignore()'
+        exact = value.get('Exact', False)
+        res.append((k, modifiers, exact, modes, actions))
+    res.sort(key=lambda x: (sort_wx3270_keymap(x[0]), x[1]))
+    return res
+
+# Generate one wx3270 keymap Wiki page section.
+def generate_one_wx3270_keymap(entries: list[tuple[str, list[str]], list[str], bool, str]) -> str:
+    ret = '''{| class="wikitable"
+|-
+! Modifiers !! Key or Scan code !! Exact Match !! Actions'''
+    lno = 0
+    for entry in entries:
+        lno += 1
+        k, modifiers, exact, _, actions = entry
+        alist = parse_actions(actions, lno)
+        ax = []
+        for action, args in alist:
+            action_str = f'{action}()_action (wx3270)' if action in specific else f'{action}()_action'
+            ax.append(f'[[{action_str}|{action}]]({args})')
+        actions = ' '.join(ax)
+        ret += f'\n|-\n| {"+".join(modifiers)} || {k} || {exact} || {actions}'
+
+    ret += '\n|}'
+    return ret
+
+# Generate a wx3270 keymap Wiki page.
+def generate_wx3270_keymap(input_file: Path) -> str:
+    keymap_entries = parse_wx3270_keymap(input_file)
+    base = [entry for entry in keymap_entries if not entry[3]]
+    m3270 = [entry for entry in keymap_entries if '3270' in entry[3]]
+    nvt = [entry for entry in keymap_entries if 'NVT' in entry[3]]
+    apl = [entry for entry in keymap_entries if 'APL' in entry[3]]
+    ret = '[[Category:Keymaps]]'
+
+    if base:
+        ret += '\n== Base keymap ==\n'
+        ret += generate_one_wx3270_keymap(base)
+    if m3270:
+        ret += '\n== Additional 3270-mode mappings ==\n'
+        ret += generate_one_wx3270_keymap(m3270)
+    if nvt:
+        ret += '\n== Additional NVT-mode mappings ==\n'
+        ret += generate_one_wx3270_keymap(nvt)
+    if apl:
+        ret += '\n== Additional APL-mode mappings ==\n'
+        ret += 'APL mappings use Scan Codes (physical key positions) rather than key labels. Scan codes are here: [https://learn.microsoft.com/en-us/windows/win32/inputdev/images/keyboard-key-locations.png locations]\n'
+        ret += generate_one_wx3270_keymap(apl)
+
+    return ret
+
+
 # Generate a default keymap Wiki page.
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -101,6 +199,13 @@ def main() -> None:
     parser.add_argument('--emulator', dest='emulator', required=True)
     parser.add_argument('--output', dest='output_file', type=Path, required=False)
     args = parser.parse_args()
+
+    if args.emulator == 'wx3270':
+        output = generate_wx3270_keymap(args.input_file)
+        if args.output_file:
+            sys.stdout = open(args.output_file, 'w')
+        print(output)
+        return
 
     text = Path(args.input_file).read_text().splitlines()
     if args.emulator == 'wc3270':
