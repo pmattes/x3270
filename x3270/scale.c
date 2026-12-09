@@ -43,6 +43,10 @@
 #define FONT_BASE	14
 #define MARGIN_BASE	20
 
+#define FIXED_NAME	"-misc-fixed-medium-r-normal--xxx-*-*-*-*-*-iso8859-1"
+#define COURIER_NAME	"-*-courier-medium-r-normal--xxx-*-100-100-m-*-iso8859-1"
+#define HELVETICA_NAME	"-*-helvetica-bold-r-normal--xxx-*-*-*-p-*-iso8859-1"
+
 typedef struct {
     const char *type;
     unsigned base;
@@ -60,6 +64,8 @@ typedef struct {
     unsigned size;
 } display_font_t;
 
+static const char *font_names[] = { FIXED_NAME, COURIER_NAME, HELVETICA_NAME, NULL };
+
 static const unsigned fixed_sizes[] = {
     7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 20, 21, 27, 29, 31, 33, 35, 36,
     37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50
@@ -72,19 +78,10 @@ static const unsigned helvetica_sizes[] = {
     30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46,
     47, 48, 49, 50
 };
-static const readable_font_t readable_fonts[] = {
-    {
-	"-misc-fixed-medium-r-normal--xxx-*-*-*-*-*-iso8859-1",
-	fixed_sizes, array_count(fixed_sizes)
-    },
-    {
-	"-*-courier-medium-r-normal--xxx-*-100-100-m-*-iso8859-1",
-	courier_sizes, array_count(courier_sizes)
-    },
-    {
-	"-*-helvetica-bold-r-normal--xxx-*-*-*-p-*-iso8859-1",
-	helvetica_sizes, array_count(helvetica_sizes)
-    }
+static readable_font_t readable_fonts[] = {
+    { FIXED_NAME, fixed_sizes, array_count(fixed_sizes) },
+    { COURIER_NAME, courier_sizes, array_count(courier_sizes) },
+    { HELVETICA_NAME, helvetica_sizes, array_count(helvetica_sizes) }
 };
 static const object_font_t object_fonts[] = {
     { "dataLabel.", 14, 1 },
@@ -246,4 +243,29 @@ scale_free(scale_t *result)
     Free(result->resources);
     result->resources = NULL;
     result->efont = NULL;
+}
+
+/**
+ * @brief Set the discrete sizes for a font.
+ *
+ * @param[in] index	Index of font
+ * @param[in] sizes	Array of fixed sizes
+ * @param[in] count	Number of elements in the array
+ */
+void
+scale_set_sizes(int index, unsigned *sizes, unsigned count)
+{
+    readable_fonts[index].sizes = sizes;
+    readable_fonts[index].nsizes = count;
+}
+
+/**
+ * @brief Return the set of font names used for scaling.
+ *
+ * @returns array of names, NULL-terminated
+ */
+const char **
+scaled_font_names(void)
+{
+    return font_names;
 }

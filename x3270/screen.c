@@ -529,6 +529,7 @@ static Position main_x = 0, main_y = 0;
 static void do_resize(void);
 
 typedef char split_t[15][256];
+static int split_name(const char *name, split_t res);
 
 /*
  * Rescale a dimension according to the DPI settings.
@@ -916,6 +917,83 @@ scale_dump(void)
     return txAsprintf("scale %d%% dpi %d via %s clamped %s", scale.percent, scale.dpi, scale.via, TrueFalse(scale.clamped));
 }
 
+/**
+ * @brief qsort comparison function for unsigned integers.
+ *
+ * @param[in] a		First value
+ * @param[in] b		Second value
+ *
+ * @returns -1 if a < b, 0 if a == b, >0 if a > b
+ */
+static int
+ucmp(const void *a, const void *b)
+{
+    unsigned ua = *(unsigned *)a;
+    unsigned ub = *(unsigned *)b;
+    return (int)ua - (int)ub;
+}
+
+/**
+ * @brief Initialize the readable font size database.
+ */
+static void
+init_readable(void)
+{
+    const char **names = scaled_font_names();
+    for (int n = 0; names[n] != NULL; n++) {
+	const char *name = names[n];
+        const char *xxx = strstr(name, HEIGHT_PLACEHOLDER);
+
+	if (xxx == NULL) {
+	    vctrace(TC_UI, "init_readable: %s has no %s\n", name, HEIGHT_PLACEHOLDER);
+	    continue;
+	}
+	const char *scalable_name = txAsprintf("%.*s0%s", (int)(xxx - name), name, xxx + strlen(HEIGHT_PLACEHOLDER));
+	int count;
+	XFontStruct *fs;
+	char **matches = XListFontsWithInfo(display, scalable_name, 1, &count, &fs);
+	if (matches != NULL) {
+	    vctrace(TC_UI, "init_readable: %s is scalable\n", name);
+	    XFreeFontInfo(matches, fs, count);
+	    continue;
+	}
+	if (matches == NULL) {
+	    vctrace(TC_UI, "init_readable: %s is not scalable\n", name);
+	}
+	const char *any_name = txAsprintf("%.*s*%s", (int)(xxx - name), name, xxx + strlen(HEIGHT_PLACEHOLDER));
+	matches = XListFontsWithInfo(display, any_name, 500, &count, &fs);
+	if (matches == NULL) {
+	    vctrace(TC_UI, "init_readable: %s does not exist\n", name);
+	    continue;
+	}
+
+	/* Walk the list. */
+	unsigned *sizes = NULL;
+	unsigned sizes_count = 0;
+	sizes = (unsigned *)XtMalloc(count);
+	for (int i = 0; i < count; i++) {
+	    split_t res;
+	    split_name(matches[i], res);
+	    unsigned height = atoi(res[7]);
+
+	    vctrace(TC_UI, "init_readable: Got %s %u\n", matches[i], height);
+	    sizes = (unsigned *)XtRealloc((XtPointer)sizes, sizeof(unsigned) * ++sizes_count);
+	    sizes[sizes_count - 1] = height;
+	}
+
+	/* Sort. */
+	qsort(sizes, sizes_count, sizeof(unsigned), ucmp);
+	vctrace(TC_UI, "init_readable: sorted:");
+	for (int i = 0; i < count; i++) {
+	    vctrace(TC_UI, " %u", sizes[i]);
+	}
+	vctrace(TC_UI, "\n");
+
+	XFreeFontInfo(matches, fs, count);
+	scale_set_sizes(n, sizes, sizes_count);
+    }
+}
+
 /*
  * Initialize the screen.
  */
@@ -963,6 +1041,9 @@ screen_init(void)
 	    BKM_SET(i);
 	}
     }
+
+    /* Initialize the readable resize state. */
+    init_readable();
 
     /* Initialize the emulated 3270 controller hardware. */
     ctlr_init(ALL_CHANGE);

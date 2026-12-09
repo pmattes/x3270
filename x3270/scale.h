@@ -30,6 +30,8 @@
  *	Font and margin resource selection for display scaling.
  */
 
+#define HEIGHT_PLACEHOLDER "xxx"
+
 typedef struct {
     const char *efont;
     char *resources;
@@ -38,3 +40,5 @@ typedef struct {
 void scale_fonts(unsigned scale, scale_t *result);
 void scale_free(scale_t *result);
 char *scale_margins(unsigned scale);
+void scale_set_sizes(int index, unsigned *sizes, unsigned count);
+const char **scaled_font_names(void);
