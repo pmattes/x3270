@@ -97,6 +97,7 @@
 #include "xappres.h"
 #include "xio.h"
 #include "xkeypad.h"
+#include "xlfd.h"
 #include "xmenubar.h"
 #include "xsave.h"
 #include "xscreen.h"
@@ -395,6 +396,7 @@ static enum mcursor_state mcursor_state = LOCKED;
 static enum mcursor_state icon_cstate = NORMAL;
 
 /* Dumb font cache. */
+typedef char split_t[XLFD_NUM_FIELDS][256];
 typedef struct dfc {
     struct dfc *next;
     char *name;
@@ -403,6 +405,8 @@ typedef struct dfc {
     char *spacing;
     char *charset;
     bool good;
+    int split_count;
+    split_t split;
 } dfc_t;
 static dfc_t *dfc = NULL, *dfc_last = NULL;
 static bool have_3270_fonts;
@@ -452,8 +456,7 @@ static void xlate_dbcs(unsigned char, unsigned char, XChar2b *);
 static void xlate_dbcs_unicode(ucs4_t, XChar2b *);
 static void dfc_init(void);
 static const char *dfc_search_family(const char *charset, dfc_t **dfc, void **cookie);
-static bool check_scalable(const char *font_name);
-static bool check_variants(const char *font_name);
+static void check_scalable_and_variants(const char *font_name, bool *scalable, bool *variants);
 static char *find_variant(const char *font_name, bool bigger);
 
 static action_t SetFont_action;
@@ -528,7 +531,6 @@ static struct {
 static Position main_x = 0, main_y = 0;
 static void do_resize(void);
 
-typedef char split_t[15][256];
 static int split_name(const char *name, split_t res);
 
 /*
@@ -943,6 +945,7 @@ init_readable(void)
     for (int n = 0; names[n] != NULL; n++) {
 	const char *name = names[n];
         const char *xxx = strstr(name, HEIGHT_PLACEHOLDER);
+	bool scalable = false;
 
 	if (xxx == NULL) {
 	    vctrace(TC_UI, "init_readable: %s has no %s\n", name, HEIGHT_PLACEHOLDER);
@@ -950,18 +953,13 @@ init_readable(void)
 	}
 	const char *scalable_name = txAsprintf("%.*s0%s", (int)(xxx - name), name, xxx + strlen(HEIGHT_PLACEHOLDER));
 	int count;
-	XFontStruct *fs;
-	char **matches = XListFontsWithInfo(display, scalable_name, 1, &count, &fs);
+	char **matches = XListFonts(display, scalable_name, 1, &count);
 	if (matches != NULL) {
-	    vctrace(TC_UI, "init_readable: %s is scalable\n", name);
-	    XFreeFontInfo(matches, fs, count);
-	    continue;
-	}
-	if (matches == NULL) {
-	    vctrace(TC_UI, "init_readable: %s is not scalable\n", name);
+	    XFreeFontNames(matches);
+	    scalable = true;
 	}
 	const char *any_name = txAsprintf("%.*s*%s", (int)(xxx - name), name, xxx + strlen(HEIGHT_PLACEHOLDER));
-	matches = XListFontsWithInfo(display, any_name, 500, &count, &fs);
+	matches = XListFonts(display, any_name, MAX_FONTS, &count);
 	if (matches == NULL) {
 	    vctrace(TC_UI, "init_readable: %s does not exist\n", name);
 	    continue;
@@ -971,26 +969,40 @@ init_readable(void)
 	unsigned *sizes = NULL;
 	unsigned sizes_count = 0;
 	sizes = (unsigned *)XtMalloc(count);
+	int last_pixelsize = -1;
 	for (int i = 0; i < count; i++) {
 	    split_t res;
 	    split_name(matches[i], res);
-	    unsigned height = atoi(res[7]);
+	    unsigned pixelsize = atoi(res[XLFD_PIXELSIZE]);
 
-	    vctrace(TC_UI, "init_readable: Got %s %u\n", matches[i], height);
-	    sizes = (unsigned *)XtRealloc((XtPointer)sizes, sizeof(unsigned) * ++sizes_count);
-	    sizes[sizes_count - 1] = height;
+	    if (pixelsize > 0 && (int)pixelsize != last_pixelsize) {
+		bool unique = true;
+		for (unsigned j = 0; j < sizes_count; j++) {
+		    if (sizes[j] == pixelsize) {
+			unique = false;
+			break;
+		    }
+		}
+		if (unique) {
+		    sizes = (unsigned *)XtRealloc((XtPointer)sizes, sizeof(unsigned) * ++sizes_count);
+		    sizes[sizes_count - 1] = pixelsize;
+		    last_pixelsize = pixelsize;
+		}
+	    }
 	}
 
 	/* Sort. */
 	qsort(sizes, sizes_count, sizeof(unsigned), ucmp);
-	vctrace(TC_UI, "init_readable: sorted:");
-	for (int i = 0; i < count; i++) {
-	    vctrace(TC_UI, " %u", sizes[i]);
+
+	XFreeFontNames(matches);
+	vctrace(TC_UI, "init_readable: %s%s", name, scalable? " scalable": "");
+	if (sizes_count > 0) {
+	    for (unsigned i = 0; i < sizes_count; i++) {
+		vctrace(TC_UI, " %u", sizes[i]);
+	    }
+	    scale_set_sizes(n, sizes, sizes_count);
 	}
 	vctrace(TC_UI, "\n");
-
-	XFreeFontInfo(matches, fs, count);
-	scale_set_sizes(n, sizes, sizes_count);
     }
 }
 
@@ -2677,15 +2689,15 @@ StepEfont_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params)
 	if (efont_is_scalable) {
 	    split_name(full_efontname, res);
 	    vb_init(&r);
-	    for (i = 0; i < 15; i++) {
+	    for (i = 0; i < XLFD_NUM_FIELDS; i++) {
 		switch (i) {
-		case 7:
+		case XLFD_PIXELSIZE:
 		    vb_appendf(&r, "%s%lu", dash, new_font_size);
 		    break;
-		case 8:
-		case 9:
-		case 10:
-		case 12:
+		case XLFD_POINTSIZE:
+		case XLFD_RESX:
+		case XLFD_RESY:
+		case XLFD_AVGWIDTH:
 		    vb_appendf(&r, "%s*", dash);
 		    break;
 		default:
@@ -5588,7 +5600,7 @@ partial_efont_match(const char *font_name, char **fields, unsigned nfields,
     unsigned first = has_foundry? 1: 2;
     unsigned i;
 
-    if (split_name(font_name, res) != 15) {
+    if (split_name(font_name, res) != XLFD_NUM_FIELDS) {
 	return false;
     }
     for (i = 0; i < nfields; i++) {
@@ -5596,12 +5608,12 @@ partial_efont_match(const char *font_name, char **fields, unsigned nfields,
 	    return false;
 	}
     }
-    if ((3 - first >= nfields && strcasecmp(res[3], "medium")) ||
-	    (4 - first >= nfields && strcasecmp(res[4], "r")) ||
-	    (5 - first >= nfields && strcasecmp(res[5], "normal"))) {
+    if ((XLFD_WEIGHT - first >= nfields && strcasecmp(res[XLFD_WEIGHT], "medium")) ||
+	    (XLFD_SLANT - first >= nfields && strcasecmp(res[XLFD_SLANT], "r")) ||
+	    (XLFD_SETWIDTH - first >= nfields && strcasecmp(res[XLFD_SETWIDTH], "normal"))) {
 	return false;
     }
-    return !strcasecmp(res[11], "m") || !strcasecmp(res[11], "c");
+    return !strcasecmp(res[XLFD_SPACING], "m") || !strcasecmp(res[XLFD_SPACING], "c");
 }
 
 /**
@@ -5622,10 +5634,10 @@ scaled_efont_name(const char *font_name, unsigned pixel_size)
 
     split_name(font_name, res);
     vb_init(&r);
-    for (i = 0; i < 15; i++) {
-	if (i == 7) {
+    for (i = 0; i < XLFD_NUM_FIELDS; i++) {
+	if (i == XLFD_PIXELSIZE) {
 	    vb_appendf(&r, "%s%u", dash, pixel_size);
-	} else if (i == 8 || i == 9 || i == 10 || i == 12) {
+	} else if (i == XLFD_POINTSIZE || i == XLFD_RESX || i == XLFD_RESY || i == XLFD_AVGWIDTH) {
 	    vb_appendf(&r, "%s*", dash);
 	} else {
 	    vb_appendf(&r, "%s%s", dash, res[i]);
@@ -5656,22 +5668,20 @@ find_partial_efont_pass(char **fields, unsigned nfields, bool has_foundry, const
     dfc_t *d;
 
     for (d = dfc; d != NULL; d = d->next) {
-	char res[15][256];
 	int charset_rank;
 	int pixel_size;
 	bool scalable;
 
-	if (!partial_efont_match(d->name, fields, nfields, has_foundry) ||
-		split_name(d->name, res) != 15) {
+	if (!partial_efont_match(d->name, fields, nfields, has_foundry) || d->split_count != XLFD_NUM_FIELDS) {
 	    continue;
 	}
 	charset_rank = partial_charset_rank(d->charset, reqd_display_charset);
 	if (charset_rank < 0) {
 	    continue;
 	}
-	scalable = getenv("NOSCALE") == NULL &&
-	    !strcmp(res[7], "0") && !strcmp(res[8], "0") &&
-	    !strcmp(res[12], "0");
+	scalable = !strcmp(d->split[XLFD_PIXELSIZE], "0") &&
+		   !strcmp(d->split[XLFD_POINTSIZE], "0") &&
+		   !strcmp(d->split[XLFD_AVGWIDTH], "0");
 	if (scalable) {
 	    if (best_scalable == NULL || charset_rank < scalable_rank) {
 		best_scalable = d->name;
@@ -5679,7 +5689,7 @@ find_partial_efont_pass(char **fields, unsigned nfields, bool has_foundry, const
 	    }
 	    continue;
 	}
-	pixel_size = atoi(res[7]);
+	pixel_size = atoi(d->split[XLFD_PIXELSIZE]);
 	if (pixel_size <= (int)scale.font_height &&
 		(best_enumerated == NULL || charset_rank < enumerated_rank ||
 		 (charset_rank == enumerated_rank &&
@@ -5928,10 +5938,7 @@ set_font_globals(XFontStruct *f, const char *ef, const char *fef, Font ff,
 	XFree(full_font);
     }
     Replace(efont_charset, font_charset);
-    efont_is_scalable = getenv("NOSCALE")? false:
-	check_scalable(full_efontname);
-    efont_has_variants = getenv("NOVARIANTS")? false:
-	check_variants(full_efontname);
+    check_scalable_and_variants(full_efontname, &efont_is_scalable, &efont_has_variants);
     if (efont_is_scalable) {
 	vctrace(TC_UI, "set_font_globals: font %s is scalable\n", ef);
     } else if (efont_has_variants) {
@@ -6652,12 +6659,12 @@ init_fonts_from_resources(char *charset_name)
 	    if ((plus = strchr(fcopy, '+')) != NULL) {
 		*(fcopy + (plus - fcopy)) = '\0';
 	    }
-	    matches = XListFontsWithInfo(display, NO_BANG(fcopy), 1, &count, &fs);
+	    matches = XListFonts(display, NO_BANG(fcopy), 1, &count);
 	    if (matches == NULL) {
 		vctrace(TC_UI, "init_fonts_from_resources: no such font %s\n", NO_BANG(fcopy));
 		continue;
 	    }
-	    XFreeFontInfo(matches, fs, count);
+	    XFreeFontNames(matches);
 	    if (!add_font_to_menu((label != NULL)? label: NO_BANG(font), font)) {
 		continue;
 	    }
@@ -6778,25 +6785,27 @@ find_next_variant(const char *font_name, void **dp, int *size)
 
     for (d = *xdp? (*xdp)->next: dfc; d != NULL; d = d->next) {
 	bool matches = true;
-	split_t res_check;
 	int i;
 
 	if (!strcasecmp(font_name, d->name) || !d->good) {
 	    continue;
 	}
-	split_name(d->name, res_check);
-	for (i = 0; matches && i < 15; i++) {
+	if (!strcasecmp(d->split[XLFD_PIXELSIZE], "0")) {
+	    /* A rescalable font is not a variant. */
+	    continue;
+	}
+	for (i = 0; matches && i < XLFD_NUM_FIELDS; i++) {
 	    switch (i) {
-	    case 7:
-	    case 8:
-	    case 9:
-	    case 10:
-	    case 12:
+	    case XLFD_PIXELSIZE:
+	    case XLFD_POINTSIZE:
+	    case XLFD_RESX:
+	    case XLFD_RESY:
+	    case XLFD_AVGWIDTH:
 	    	/* These can differ. */
 		break;
 	    default:
 	    	/* These can't. */
-		if (strcasecmp(res[i], res_check[i])) {
+		if (strcasecmp(res[i], d->split[i])) {
 		    matches = false;
 		}
 		break;
@@ -6805,7 +6814,7 @@ find_next_variant(const char *font_name, void **dp, int *size)
 	if (!matches) {
 	    continue;
 	}
-	*size = atoi(res_check[7]);
+	*size = atoi(d->split[XLFD_PIXELSIZE]);
 	*dp = (void **)d;
 	return d->name;
     }
@@ -6905,15 +6914,15 @@ allocate_rsfont(int p)
     split_name(full_efontname, res);
     vb_init(&rv);
     dash = "";
-    for (i = 0; i < 15; i++) {
+    for (i = 0; i < XLFD_NUM_FIELDS; i++) {
 	switch (i) {
-	case 7:
+	case XLFD_PIXELSIZE:
 	    vb_appendf(&rv, "%s%i", dash, p);
 	    break;
-	case 8:
-	case 9:
-	case 10:
-	case 12:
+	case XLFD_POINTSIZE:
+	case XLFD_RESX:
+	case XLFD_RESY:
+	case XLFD_AVGWIDTH:
 	    vb_appendf(&rv, "%s*", dash);
 	    break;
 	default:
@@ -7083,7 +7092,7 @@ do_resize(void)
 	/* Construct the cache key. */
 	split_name(full_efontname, res);
 	vb_init(&rv);
-	for (i = 0; i < 7; i++) {
+	for (i = 0; i < XLFD_PIXELSIZE; i++) {
 	    vb_appendf(&rv, "%s%s", dash, res[i]);
 	    dash = "-";
 	}
@@ -7190,7 +7199,7 @@ resize_font_for_scale(void)
 	/* Construct the cache key. */
 	split_name(full_efontname, res);
 	vb_init(&rv);
-	for (i = 0; i < 7; i++) {
+	for (i = 0; i < XLFD_PIXELSIZE; i++) {
 	    vb_appendf(&rv, "%s%s", dash, res[i]);
 	    dash = "-";
 	}
@@ -7834,13 +7843,9 @@ dfc_init(void)
 	int good = true;
 
 	if ((nf == 1 && strncmp(nl_arr[0], "3270", 4)) ||
-	    (nf != 15) ||
-	    (strcasecmp(nl_arr[11], "c") &&
-	     strcasecmp(nl_arr[11], "m")) ||
-	    (getenv("NOSCALE") != NULL &&
-	     !strcmp(nl_arr[7], "0") &&
-	     !strcmp(nl_arr[8], "0") &&
-	     !strcmp(nl_arr[12], "0"))) {
+	    (nf != XLFD_NUM_FIELDS) ||
+	    (strcasecmp(nl_arr[XLFD_SPACING], "c") &&
+	     strcasecmp(nl_arr[XLFD_SPACING], "m"))) {
 	    good = false;
 	}
 
@@ -7858,11 +7863,13 @@ dfc_init(void)
 	d = (dfc_t *)Malloc(sizeof(dfc_t));
 	d->next = NULL;
 	d->name = NewString(namelist[i]);
-	d->weight = NewString(nl_arr[3]);
-	d->points = atoi(nl_arr[7]);
-	d->spacing = NewString(nl_arr[11]);
-	d->charset = Asprintf("%s-%s", nl_arr[13], nl_arr[14]);
+	d->weight = NewString(nl_arr[XLFD_WEIGHT]);
+	d->points = atoi(nl_arr[XLFD_PIXELSIZE]);
+	d->spacing = NewString(nl_arr[XLFD_SPACING]);
+	d->charset = Asprintf("%s-%s", nl_arr[XLFD_REGISTRY], nl_arr[XLFD_ENCODING]);
 	d->good = good;
+	d->split_count = nf;
+	memcpy(&d->split, nl_arr, sizeof(split_t));
 	if (!d->spacing[0] ||
 		(!strcasecmp(d->spacing, "c") ||
 		 !strcasecmp(d->spacing, "m"))) {
@@ -7930,100 +7937,109 @@ dfc_search_family(const char *charset, dfc_t **dp, void **cookie)
     return NULL;
 }
 
-/*
- * Check if a font is scalable.
- * The definition is that given the name returned by the FONT property,
- * there exists a font with 0 values for PIXEL_SIZE (7), POINT_SIZE (8), and
- * AVERAGE_WIDTH (12).
- * There are also scalable fonts that also have 0 values for RESOLUTION_X (9)
- * and RESOLUTION_Y (10).
+/**
+ * @brief Check if a font is scalable or has variants.
+ *
+ * @param[in] font_name		Font name
+ * @param[out] scalable		Returned true if the font is scalable
+ * @param[out] vairants		Returned true if the font has variants
  */
-static bool
-check_scalable(const char *font_name)
+static void
+check_scalable_and_variants(const char *font_name, bool *scalable, bool *variants)
 {
+    /*
+     * The definition of a scalable font is that given the name returned by the
+     * FONT property, there exists a font with 0 values for PIXELSIZE, POINTSIZE
+     * and AVGWIDTH, and possibly RESX and REXY as well.
+     *
+     * This function prefers size variants over allegedly-scalable fonts, based on the
+     * observation that fonts which offer both are generally unreadable in any size
+     * except the ones explicitly enumerated.
+     *
+     * It carries this one step further for a font that is allegedly scalable and with
+     * just one size variant: it reports it as neither. (e.g., 'dec-terminal').
+     */
+
+    /* Construct the names of the possible scalable fonts. */
     split_t res;
     varbuf_t r1, r2;
     char *dash = "";
-    int i;
-    const char *name1, *name2;
-    dfc_t *d;
 
-    /* Construct the target names. */
     split_name(font_name, res);
     vb_init(&r1);
     vb_init(&r2);
-    for (i = 0; i < 15; i++) {
-	if (i == 7 || i == 8 || i == 12) {
+    for (int i = 0; i < XLFD_NUM_FIELDS; i++) {
+	if (i == XLFD_PIXELSIZE || i == XLFD_POINTSIZE || i == XLFD_AVGWIDTH) {
 	    vb_appendf(&r1, "%s0", dash);
 	} else {
 	    vb_appendf(&r1, "%s%s", dash, res[i]);
 	}
-	if (i == 7 || i == 8 || i == 9 || i == 10 || i == 12) {
+	if (i == XLFD_PIXELSIZE || i == XLFD_POINTSIZE || i == XLFD_RESX || i == XLFD_RESY || i == XLFD_AVGWIDTH) {
 	    vb_appendf(&r2, "%s0", dash);
 	} else {
 	    vb_appendf(&r2, "%s%s", dash, res[i]);
 	}
 	dash = "-";
     }
+    const char *scalable_name1 = txdFree(vb_consume(&r1));
+    const char *scalable_name2 = txdFree(vb_consume(&r2));
 
-    /* Search. */
-    name1 = txdFree(vb_consume(&r1));
-    name2 = txdFree(vb_consume(&r2));
-    for (d = dfc; d != NULL; d = d->next) {
-	if (!strcasecmp(d->name, name1) ||
-	    !strcasecmp(d->name, name2)) {
-	    return true;
-	}
-    }
-    return false;
-}
+    bool see_scalable = false;
+    int variant_count = 0;
+    for (dfc_t *d = dfc; d != NULL; d = d->next) {
+	bool is_scalable = !strcasecmp(d->name, scalable_name1) || !strcasecmp(d->name, scalable_name2);
+	see_scalable |= is_scalable;
 
-/*
- * Check if a font has pixel size variants.
- * This is indicated by the presence of fonts with a different PIXEL_SIZE (7),
- * but possibly different POINT_SIZE (8), RESOLUTION_X (9), RESOLUTION_Y (10)
- * and AVERAGE_WIDTH (12).
- */
-static bool
-check_variants(const char *font_name)
-{
-    split_t res;
-    dfc_t *d;
-
-    /* Split out the fields for this font. */
-    split_name(font_name, res);
-
-    for (d = dfc; d != NULL; d = d->next) {
-	bool matches = true;
-	split_t res_check;
-	int i;
-
-	if (!strcasecmp(font_name, d->name)) {
+	if (is_scalable) {
+	    /* A scalable font does not count as a variant. */
 	    continue;
 	}
-	split_name(d->name, res_check);
-	for (i = 0; matches && i < 15; i++) {
+	if (!strcasecmp(font_name, d->name)) {
+	    variant_count++;
+	    continue;
+	}
+	bool matches = true;
+	for (int i = 0; matches && i < XLFD_NUM_FIELDS; i++) {
 	    switch (i) {
-		case 7:
-		case 8:
-		case 9:
-		case 10:
-		case 12:
+		case XLFD_PIXELSIZE:
+		case XLFD_POINTSIZE:
+		case XLFD_RESX:
+		case XLFD_RESY:
+		case XLFD_AVGWIDTH:
 		    /* These can differ. */
 		    break;
 		default:
 		    /* These can't. */
-		    if (strcasecmp(res[i], res_check[i])) {
+		    if (strcasecmp(res[i], d->split[i])) {
 			matches = false;
 		    }
 		    break;
 	    }
 	}
 	if (matches) {
-	    return true;
+	    variant_count++;
 	}
     }
-    return false;
+
+    vctrace(TC_UI, "check: %s %s scalable and has %d variant(s)", font_name,
+	    see_scalable? "is": "is not",
+	    variant_count);
+
+    *scalable = false;
+    *variants = false;
+    if (see_scalable) {
+	if (variant_count == 0) {
+	    /* There is a scalable font and no variants. Pure scalable. */
+	    *scalable = true;
+	} else if (variant_count > 1) {
+	    /* There's more than one variant, prefer the variants to the scalable font. */
+	    *variants = true;
+	}
+    } else if (variant_count > 1) {
+	/* More than one variant (the font itself and some other font). */
+	*variants = true;
+    }
+    vctrace(TC_UI, " -> %s\n", *scalable? "scalable": (*variants? "variants": "singleton"));
 }
 
 /*
@@ -8043,7 +8059,7 @@ find_variant(const char *font_name, bool bigger)
 
     /* Split out the fields for this font and find its size. */
     split_name(font_name, res);
-    psize = atoi(res[7]);
+    psize = atoi(res[XLFD_PIXELSIZE]);
 
     /* Find the best match. */
     while ((next_name = find_next_variant(font_name, &d, &p)) != NULL) {
