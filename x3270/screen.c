@@ -525,9 +525,10 @@ static struct {
     Dimension width, height;
     Position x, y;
     XtIntervalId id;
-} cn = {
-    false, 0, 0, 0, 0, 0
-};
+
+    bool move_ticking;
+    XtIntervalId move_id;
+} cn;
 static Position main_x = 0, main_y = 0;
 static void do_resize(void);
 
@@ -7241,11 +7242,30 @@ resize_font_for_scale(void)
 }
 
 /*
- * Timeout routine called 0.1 sec after x3270 receives the last ConfigureNotify
- * message.  This is for window managers that use 'continuous' move or resize
- * actions, so we don't do anything until they stop sending us events.
+ * Logic to handle continuous streams of ConfigureNotify events, as the window is moved or resized externally.
+ * We delay processing these until they stop for a while, so we don't thrash the window manager or ourselves.
  */
 
+/**
+ * @brief Timeout routine called 0.1 sec after x3270 receives the last ConfigureNotify that indicates a move.
+ *
+ * @param[in] closure	Unused
+ * @param[in] id	Unused
+ */
+static void
+move_timeout(XtPointer closure _is_unused, XtIntervalId *id _is_unused)
+{
+    cn.move_ticking = false;
+    keypad_move();
+    popups_move();
+    st_changed(ST_MOVING, true);
+}
+
+/**
+ * @brief Process a ConfigureNotify event.
+ *
+ * @param[in] from_timeout	True if called from a timeout
+ */
 static void
 process_configure(bool from_timeout)
 {
@@ -7275,9 +7295,12 @@ process_configure(bool from_timeout)
     }
 
     if (needs_moving && !iconic) {
-	keypad_move();
-	popups_move();
-	st_changed(ST_MOVING, true);
+	/* Schedule or reschedule the move timeout. */
+	if (cn.move_ticking) {
+	    XtRemoveTimeOut(cn.move_id);
+	}
+	cn.move_id = XtAppAddTimeOut(appcontext, 100, move_timeout, NULL);
+	cn.move_ticking = true;
     }
 }
 
