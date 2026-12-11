@@ -36,6 +36,7 @@
 # error "Not supported on Windows"
 #endif /*]*/
 
+#include <ctype.h>
 #include <stdint.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
@@ -469,6 +470,56 @@ spc_verify_cert_hostname(X509 *cert, const char *hostname)
     }
 }
 #endif /*]*/
+
+/*
+ * Returns true if a host name is an IP address literal. RFC 6066 forbids
+ * IP addresses in the TLS server_name extension.
+ */
+static bool
+is_ip_literal(const char *name)
+{
+    const char *c;
+
+    if (strchr(name, ':') != NULL) {
+	return true;	/* IPv6 */
+    }
+    for (c = name; *c; c++) {
+	if (!isdigit((unsigned char)*c) && *c != '.') {
+	    return false;
+	}
+    }
+    return true;	/* IPv4 (digits and dots only) */
+}
+
+/*
+ * Sends the host name in the TLS server_name extension (SNI, RFC 6066), so
+ * that servers which select their certificate by name present the right one.
+ * IP literals are not sent; a trailing dot is removed.
+ */
+static bool
+set_sni(SSL *con, const char *hostname)
+{
+    char *name;
+    size_t len;
+    bool ok = true;
+
+    if (hostname == NULL || !*hostname || !strcmp(hostname, "*") ||
+	    is_ip_literal(hostname)) {
+	return true;
+    }
+    name = NewString(hostname);
+    len = strlen(name);
+    if (len > 1 && name[len - 1] == '.') {
+	name[len - 1] = '\0';
+    }
+    if (SSL_set_tlsext_host_name(con, name) != 1) {
+	ok = false;
+    } else {
+	vctrace(TC_TLS, "Sending SNI host name '%s'.\n", name);
+    }
+    Free(name);
+    return ok;
+}
 
 /*
  * Create a new OpenSSL connection.
@@ -950,6 +1001,18 @@ sio_negotiate(sio_t sio, socket_t sock, const char *hostname, bool *data)
 	    }
 	}
 #endif /*]*/
+
+	/* Send the host name for SNI. */
+	if (!set_sni(s->con, (s->accept_dnsname != NULL &&
+			strcmp(s->accept_dnsname, "*") &&
+			s->hostname != NULL && is_ip_literal(s->hostname))?
+		    s->accept_dnsname: s->hostname)) {
+	    char err_buf[1024];
+
+	    sioc_set_error("Set SNI host name failed:\n%s",
+		    get_ssl_error(err_buf));
+	    return SIG_FAILURE;
+	}
 
 	SSL_set_verify(s->con, SSL_VERIFY_PEER, ssl_verify_callback);
 
