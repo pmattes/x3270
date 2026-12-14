@@ -36,6 +36,7 @@
 # error "Not supported on Windows"
 #endif /*]*/
 
+#include <arpa/inet.h>
 #include <stdint.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
@@ -469,6 +470,76 @@ spc_verify_cert_hostname(X509 *cert, const char *hostname)
     }
 }
 #endif /*]*/
+
+/**
+ * @brief Test whether a host name is an IP address literal.
+ *
+ * RFC 6066 forbids IP addresses in the TLS server_name extension.
+ * An IPv6 zone index ("%eth0") is ignored for the test.
+ *
+ * @param[in] name	Host name, without a trailing dot.
+ *
+ * @returns true if the name is an IPv4 or IPv6 address.
+ */
+static bool
+is_ip_literal(const char *name)
+{
+    struct in_addr a4;
+    struct in6_addr a6;
+    char *copy;
+    char *pct;
+    bool ret;
+
+    if (inet_pton(AF_INET, name, &a4) == 1) {
+	return true;
+    }
+    copy = NewString(name);
+    if ((pct = strchr(copy, '%')) != NULL) {
+	*pct = '\0';
+    }
+    ret = inet_pton(AF_INET6, copy, &a6) == 1;
+    Free(copy);
+    return ret;
+}
+
+/**
+ * @brief Send a host name in the TLS server_name extension (SNI, RFC 6066).
+ *
+ * Servers that select their certificate by name can then present the right
+ * one. A trailing dot is removed. Empty names, "*" and IP address literals
+ * are not sent.
+ *
+ * @param[in] con	OpenSSL connection.
+ * @param[in] hostname	Host name to send, or NULL.
+ *
+ * @returns true for success (including nothing to send), false if OpenSSL
+ * rejected the name.
+ */
+static bool
+set_sni(SSL *con, const char *hostname)
+{
+    char *name;
+    size_t len;
+    bool ok = true;
+
+    if (hostname == NULL || !*hostname || !strcmp(hostname, "*")) {
+	return true;
+    }
+    name = NewString(hostname);
+    len = strlen(name);
+    if (len > 1 && name[len - 1] == '.') {
+	name[len - 1] = '\0';
+    }
+    if (!is_ip_literal(name)) {
+	if (SSL_set_tlsext_host_name(con, name) != 1) {
+	    ok = false;
+	} else {
+	    vctrace(TC_TLS, "Sending SNI host name '%s'.\n", name);
+	}
+    }
+    Free(name);
+    return ok;
+}
 
 /*
  * Create a new OpenSSL connection.
@@ -905,6 +976,7 @@ sio_negotiate(sio_t sio, socket_t sock, const char *hostname, bool *data)
     varbuf_t v;
     size_t len;
     long vr;
+    const char *sni_name;
 
     sioc_error_reset();
 
@@ -950,6 +1022,24 @@ sio_negotiate(sio_t sio, socket_t sock, const char *hostname, bool *data)
 	    }
 	}
 #endif /*]*/
+
+	/*
+	 * Send the host name for SNI. When connecting to an IP address with
+	 * an explicit accept name (other than "*"), send the accept name
+	 * instead, because an IP address cannot be sent.
+	 */
+	sni_name = s->hostname;
+	if (s->hostname != NULL && is_ip_literal(s->hostname) &&
+		s->accept_dnsname != NULL && strcmp(s->accept_dnsname, "*")) {
+	    sni_name = s->accept_dnsname;
+	}
+	if (!set_sni(s->con, sni_name)) {
+	    char err_buf[1024];
+
+	    sioc_set_error("Set SNI host name failed:\n%s",
+		    get_ssl_error(err_buf));
+	    return SIG_FAILURE;
+	}
 
 	SSL_set_verify(s->con, SSL_VERIFY_PEER, ssl_verify_callback);
 
