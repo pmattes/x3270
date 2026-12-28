@@ -5065,11 +5065,15 @@ bool task_can_kbwait(void)
 
 /**
  * Set the current task waiting for the keyboard to unlock.
+ *
+ * This is an explicit request, so it does not depend on the aidWait toggle.
+ * TS_KBWAIT does: with aidWait off, the task would resume right away, still
+ * find the keyboard locked, and ask to wait again, forever.
  */
 void
 task_kbwait(void)
 {
-    task_set_state(current_task, TS_KBWAIT, "explicit request");
+    task_set_state(current_task, TS_WAIT_UNLOCK, "explicit request");
 }
 
 /* Set a task to WAIT_PASSTHRU state. */
