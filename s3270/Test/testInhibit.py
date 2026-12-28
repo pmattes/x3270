@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Copyright (c) 2021-2025 Paul Mattes.
+# Copyright (c) 2021-2026 Paul Mattes.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -117,6 +117,46 @@ class TestS3270Inhibit(cti):
             r = self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Show(KeyboardLockDetail)')
             flags = r.json()['result'][0]
             self.assertEqual('', flags)
+
+        # Wait for the processes to exit.
+        self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Quit()')
+        self.vgwait(s3270)
+
+    # s3270 test for String() with the keyboard locked and aidWait off
+    def test_s3270_string_locked_no_aid_wait(self):
+
+        # Start 'playback' to read s3270's output.
+        pport, psocket = unused_port()
+        hport, hsocket = unused_port()
+        with playback(self, 's3270/Test/sruvm.trc', port=pport) as p:
+            psocket.close()
+
+            # Start s3270.
+            s3270 = Popen(vgwrap(['s3270', '-httpd', f':{hport}', f'127.0.0.1:{pport}']), stdin=DEVNULL, stdout=DEVNULL)
+            self.children.append(s3270)
+            hsocket.close()
+
+            # Paint the screen.
+            p.send_records(2)
+
+            # Turn off aidWait and send an Enter AID. It does not wait for the host.
+            r = self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Set(aidWait,false) Down() Enter()')
+            self.assertTrue(r.ok)
+
+            # Send a string, asynchronously. It needs to wait for the keyboard to unlock.
+            x = threading.Thread(target=self.send_async, args=[hport, 'String(abc)'])
+            x.start()
+
+            # Make sure s3270 is still responsive while the string is waiting.
+            self.try_until(lambda: 'WAIT_UNLOCK' in ''.join(self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Query(Tasks)').json()['result']), 2, 'String() is not waiting')
+            self.assertTrue(x.is_alive())
+            r = self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Show(KeyboardLockDetail)')
+            self.assertEqual('oia-twait oia-locked', r.json()['result'][0])
+
+            # Reset the keyboard lock from the host. The string should complete.
+            p.send_records(1)
+            x.join(timeout=2)
+            self.assertFalse(x.is_alive())
 
         # Wait for the processes to exit.
         self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Quit()')
