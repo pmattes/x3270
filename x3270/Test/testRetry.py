@@ -27,9 +27,8 @@
 #
 # x3270 retry tests
 
-import os
 import shutil
-from subprocess import Popen, PIPE, DEVNULL
+from subprocess import run, Popen, PIPE, DEVNULL
 import unittest
 
 from Common.Test.cti import *
@@ -43,10 +42,8 @@ class TestX3270Retry(cti):
 
     # Wait for the Connection Error pop-up to appear.
     def find_popup(self, env: dict[str, str]) -> str:
-        xdotool = Popen(['xdotool', 'search', '--onlyvisible', '--name', 'x3270 Error'], stdout=PIPE, stderr=DEVNULL, env=env)
-        out = xdotool.communicate()[0].decode('utf8').strip().split()
-        xdotool.wait(2)
-        return out
+        return run(['xdotool', 'search', '--onlyvisible', '--name', 'x3270 Connection Error'],
+                    stdout=PIPE, stderr=DEVNULL, env=env).stdout.decode('utf8').strip().split()
 
     # x3270 retry cancel test
     def test_x3270_retry_cancel(self):
@@ -70,7 +67,9 @@ class TestX3270Retry(cti):
             # Make it stop.
             ids = self.find_popup(v.Env)
             id = ids[0] if len(ids) == 1 else ids[1]
-            os.system(f'DISPLAY={v.Display} xdotool windowfocus --sync {id} mousemove --window {id} 42 83 click 1')
+            xwininfo = run(['xwininfo', '-id', id, '-tree'], stdout=PIPE, stderr=DEVNULL, env=v.Env).stdout.decode('utf8')
+            last_window = [line for line in xwininfo.splitlines() if line.strip()][-1].split()[0]
+            run(['xdotool', 'click', '-window', last_window, '1'], env=v.Env)
 
             # Verify that x3270 is no longer reconnecting.
             r = self.get(f'http://127.0.0.1:{hport}/3270/rest/json/printtext string oia').json()['result']

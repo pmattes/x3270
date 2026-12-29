@@ -55,8 +55,8 @@ host_gui_connect(void)
 void
 host_gui_connect_initial(void)
 {
-    if (host_retry_mode && error_popup_visible()) {
-	popdown_an_error();
+    if (error_retry_popup_visible()) {
+	popdown_error_retry();
     }
 }
 
@@ -64,7 +64,7 @@ bool
 host_gui_disconnect(void)
 {
     if (appres.once && !host_retry_mode) {
-	if (error_popup_visible()) {
+	if (error_popup_visible() || error_retry_popup_visible()) {
 	    /* If there is an error pop-up, exit when it pops down. */
 	    exiting = true;
 	} else {
@@ -81,7 +81,7 @@ host_gui_disconnect(void)
 void
 host_gui_connected(void)
 {
-    if (error_popup_visible()) {
-	popdown_an_error();
+    if (error_retry_popup_visible()) {
+	popdown_error_retry();
     }
 }

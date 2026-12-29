@@ -106,7 +106,7 @@ string_run(task_cbh handle, bool *success)
 		popup_an_error(AnString "() terminated due to error");
 	    }
 	} else {
-	    vtrace(AnString "() terminated due to error\n");
+	    vtrace(TC_SCRIPT, AnString "() terminated due to error\n");
 	}
 	*success = false;
 	done = true;
@@ -127,11 +127,8 @@ string_run(task_cbh handle, bool *success)
 	goto clean_up;
     }
 
-    /*
-     * Check for a disconnect at the end of the string, e.g., a string that ends
-     * with an AID that caused a disconnect.
-     */
-    if ((kybdlock & KL_NOT_CONNECTED) && ((s->is_paste && !s->pdata_len) || !s->len)) {
+    /* If not connected, swallow the string, just like we do with keystrokes. */
+    if (kybdlock & KL_NOT_CONNECTED) {
 	done = true;
 	goto clean_up;
     }

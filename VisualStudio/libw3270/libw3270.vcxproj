@@ -147,7 +147,6 @@
     <ClCompile Include="..\..\Common\codepage.c" />
     <ClCompile Include="..\..\Common\crash.c" />
     <ClCompile Include="..\..\Common\ctlr.c" />
-    <ClCompile Include="..\..\Common\defer.c" />
     <ClCompile Include="..\..\Common\devname.c" />
     <ClCompile Include="..\..\Common\event.c" />
     <ClCompile Include="..\..\Common\find_console.c" />
@@ -191,6 +190,7 @@
     <ClCompile Include="..\..\Common\toggles.c" />
     <ClCompile Include="..\..\Common\trace.c" />
     <ClCompile Include="..\..\Common\util.c" />
+    <ClCompile Include="..\..\Common\work.c" />
     <ClCompile Include="..\..\Common\winprint.c" />
     <ClCompile Include="..\..\Common\xio.c" />
     <ClCompile Include="..\..\Common\XtGlue.c" />

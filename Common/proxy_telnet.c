@@ -49,7 +49,7 @@ proxy_telnet(socket_t fd, const char *host, unsigned short port)
 {
     char *sbuf = Asprintf("connect %s %u\r\n", host, port);
 
-    vctrace(TC_PROXY, "TELNET: xmit '%.*s'", (int)(strlen(sbuf) - 2), sbuf);
+    vtrace(TC_PROXY, "TELNET: xmit '%.*s'", (int)(strlen(sbuf) - 2), sbuf);
     trace_netdata('>', (unsigned char *)sbuf, strlen(sbuf));
 
     if (send(fd, sbuf, (int)strlen(sbuf), 0) < 0) {

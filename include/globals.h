@@ -239,7 +239,7 @@ extern bool		*standard_font;
 extern bool		supports_cmdline_host;
 extern char		*termtype;
 extern bool		visible_control;
-extern int		*xtra_width;
+extern bool		*has_xtra_width;
 extern int		x3270_exit_code;
 extern bool		x3270_exiting;
 extern char		*security_cookie;
@@ -479,7 +479,8 @@ enum resource_type {
 
 /* Error type for popup_an_xerror(). */
 typedef enum {
+    ET_OTHER,
     ET_CONNECT,
-    ET_OTHER
+    ET_COUNT
 } pae_t;
 

@@ -41,6 +41,7 @@
 # include <sys/wait.h>
 # include <sys/types.h>
 # include <sys/socket.h>
+# include <sys/stat.h>
 # include <sys/un.h>
 # include <netinet/in.h>
 # include <arpa/inet.h>
@@ -360,7 +361,7 @@ delayed_close(ioid_t id)
 
     FOREACH_LLIST(&delayed_closes, dc, delayed_close_t *) {
 	if (dc->id == id) {
-	    vctrace(TC_SCRIPT, "Delayed shutdown of listeners\n");
+	    vtrace(TC_SCRIPT, "Delayed shutdown of listeners\n");
 	    close_listeners(&dc->listeners);
 	    llist_unlink(&dc->llist);
 	    Free(dc);
@@ -368,7 +369,7 @@ delayed_close(ioid_t id)
 	}
     } FOREACH_LLIST_END(&delayed_closes, dc, delayed_close_t *);
 
-    vctrace(TC_SCRIPT, "Error: Delayed shutdown record not found\n");
+    vtrace(TC_SCRIPT, "Error: Delayed shutdown record not found\n");
 }
 
 /**
@@ -457,9 +458,9 @@ child_input(iosrc_t fd _is_unused, ioid_t id)
     n2r = sizeof(buf);
     nr = read(c->infd, buf, (int)n2r);
     assert(nr >= 0);
-    vctrace(TC_SCRIPT, "%s input complete, nr=%d\n", c->parent_name, (int)nr);
+    vtrace(TC_SCRIPT, "%s input complete, nr=%d\n", c->parent_name, (int)nr);
     if (nr == 0) {
-	vctrace(TC_SCRIPT, "%s script EOF\n", c->parent_name);
+	vtrace(TC_SCRIPT, "%s script EOF\n", c->parent_name);
 	close_child(c);
 	if (c->exit_id == NULL_IOID) {
 	    c->done = true;
@@ -472,7 +473,7 @@ child_input(iosrc_t fd _is_unused, ioid_t id)
 	return;
     }
 
-    vctrace(TC_SCRIPT, "%s got '%s'\n", c->parent_name, sncatv(buf, nr));
+    vtrace(TC_SCRIPT, "%s got '%s'\n", c->parent_name, sncatv(buf, nr));
 
     /* Append, filtering out CRs. */
     c->buf = Realloc(c->buf, c->buf_len + nr + 1);
@@ -525,9 +526,9 @@ child_stdout(iosrc_t fd _is_unused, ioid_t id)
     n2r = sizeof(buf);
     nr = read(fd, buf, (int)n2r);
     assert(nr >= 0);
-    vctrace(TC_SCRIPT, "%s stdout read complete, nr=%d\n", c->parent_name, (int)nr);
+    vtrace(TC_SCRIPT, "%s stdout read complete, nr=%d\n", c->parent_name, (int)nr);
     if (nr == 0) {
-	vctrace(TC_SCRIPT, "%s script stdout EOF\n", c->parent_name);
+	vtrace(TC_SCRIPT, "%s script stdout EOF\n", c->parent_name);
 	RemoveInput(c->stdout_id);
 	c->stdout_id = NULL_IOID;
 	close(c->stdoutpipe);
@@ -558,9 +559,9 @@ check_write(int fd, const char *data, size_t len, const char *sender)
 
     if (nw != (ssize_t)len) {
 	if (nw < 0) {
-	    vctrace(TC_SCRIPT, "%s write: %s\n", sender, strerror(errno));
+	    vtrace(TC_SCRIPT, "%s write: %s\n", sender, strerror(errno));
 	} else {
-	    vctrace(TC_SCRIPT, "%s: short write\n", sender);
+	    vtrace(TC_SCRIPT, "%s: short write\n", sender);
 	}
     }
 }
@@ -629,7 +630,7 @@ child_done(task_cbh handle, bool success, bool abort)
 
     if (abort || !c->enabled) {
 	close_listeners(&c->listeners);
-	vctrace(TC_SCRIPT, "%s terminating script process\n", c->parent_name);
+	vtrace(TC_SCRIPT, "%s terminating script process\n", c->parent_name);
 	kill(c->pid, SIGTERM);
 	if (c->keyboard_lock) {
 	    disable_keyboard(ENABLE, IMPLICIT, AnScript "() abort");
@@ -658,7 +659,7 @@ child_done(task_cbh handle, bool success, bool abort)
 
     if (abort) {
 	close_listeners(&c->listeners);
-	vctrace(TC_SCRIPT, "%s terminating script process\n", c->parent_name);
+	vtrace(TC_SCRIPT, "%s terminating script process\n", c->parent_name);
 	TerminateProcess(c->child_handle, 1);
 	if (c->keyboard_lock) {
 	    disable_keyboard(ENABLE, IMPLICIT, AnScript "() abort");
@@ -729,10 +730,10 @@ cr_collect(child_t *c)
 {
     cr_t *cr = &c->cr;
     if (cr->nr != 0) {
-	vctrace(TC_SCRIPT, "Got %d bytes of script stdout/stderr\n", (int)cr->nr);
+	vtrace(TC_SCRIPT, "Got %d bytes of script stdout/stderr\n", (int)cr->nr);
 	if (cr->nr == 2 && !strncmp(cr->buf, "^C", 2)) {
 	    /* Hack, hack, hack. */
-	    vctrace(TC_SCRIPT, "Suppressing '^C' output from child\n");
+	    vtrace(TC_SCRIPT, "Suppressing '^C' output from child\n");
 	} else {
 	    c->output_buf = Realloc(c->output_buf,
 		    c->output_buflen + cr->nr + 1);
@@ -746,7 +747,7 @@ cr_collect(child_t *c)
     }
     if (cr->dead) {
 	if (cr->error != 0) {
-	    vctrace(TC_SCRIPT, "Script stdout/stderr read failed: %s\n",
+	    vtrace(TC_SCRIPT, "Script stdout/stderr read failed: %s\n",
 		    win32_strerror(cr->error));
 	}
 	cr->collected_eof = true;
@@ -777,7 +778,7 @@ child_run(task_cbh handle, bool *success)
 
 	if (!cr->collected_eof) {
 	    do {
-		vctrace(TC_SCRIPT, "Waiting for child final stdout/stderr\n");
+		vtrace(TC_SCRIPT, "Waiting for child final stdout/stderr\n");
 		WaitForSingleObject(cr->done_event, INFINITE);
 	    } while (cr_collect(c));
 	}
@@ -960,11 +961,11 @@ child_exited(ioid_t id, int status)
     } FOREACH_LLIST_END(&child_scripts, c, child_t *);
 
     if (!found_child) {
-	vctrace(TC_SCRIPT, "child_exited: no match\n");
+	vtrace(TC_SCRIPT, "child_exited: no match\n");
 	return;
     }
 
-    vctrace(TC_SCRIPT, "%s script %d exited with status %d\n",
+    vtrace(TC_SCRIPT, "%s script %d exited with status %d\n",
 	    (c->child_name != NULL) ? c->child_name : "socket",
 	    (int)c->pid, status);
 
@@ -998,7 +999,7 @@ child_exited(iosrc_t fd _is_unused, ioid_t id _is_unused)
     } FOREACH_LLIST_END(&child_scripts, c, child_t *);
 
     if (!found_child) {
-	vctrace(TC_SCRIPT, "child_exited: no match\n");
+	vtrace(TC_SCRIPT, "child_exited: no match\n");
 	return;
     }
 
@@ -1007,7 +1008,7 @@ child_exited(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	popup_an_error("GetExitCodeProcess failed: %s",
 	win32_strerror(GetLastError()));
     } else if (status != STILL_ACTIVE) {
-	vctrace(TC_SCRIPT, "%s script exited with status %d\n", c->parent_name,
+	vtrace(TC_SCRIPT, "%s script exited with status %d\n", c->parent_name,
 		(unsigned)status);
 	c->exit_status = status;
 	if (status != 0) {
@@ -1335,7 +1336,7 @@ Script_action(ia_t ia, unsigned argc, const char **argv)
 	child_argv = (char **)Malloc((argc + 1) * sizeof(char *));
 	for (i = 0; i < argc; i++) {
 	    char *arg = (char *)argv[i];
-	    const char *port_sub = strstr(argv[i], PORT_SUB);
+	    const char *port_sub = strstr(arg, PORT_SUB);
 	    if (port_sub != NULL) {
 		arg = Asprintf("%.*s%u%s", (int)(port_sub - arg), arg, script_port, port_sub + strlen(PORT_SUB));
 	    }
@@ -1408,15 +1409,21 @@ Script_action(ia_t ia, unsigned argc, const char **argv)
     for (i = 1; i < argc; i++) {
 	char *t;
 
-	if (strchr(argv[i], ' ') != NULL &&
-	    argv[i][0] != '"' &&
-	    argv[i][strlen(argv[i]) - 1] != '"') {
-	    t = Asprintf("%s \"%s\"", args, argv[i]);
-	} else {
-	    t = Asprintf("%s %s", args, argv[i]);
+	char *arg = NewString(argv[i]);
+	const char *port_sub = strstr(arg, PORT_SUB);
+	if (port_sub != NULL) {
+	    char *new = Asprintf("%.*s%u%s", (int)(port_sub - arg), arg, script_port, port_sub + strlen(PORT_SUB));
+	    Replace(arg, new);
 	}
-	Free(args);
-	args = t;
+	if (strchr(arg, ' ') != NULL &&
+	    arg[0] != '"' &&
+	    arg[strlen(arg) - 1] != '"') {
+	    t = Asprintf("%s \"%s\"", args, arg);
+	} else {
+	    t = Asprintf("%s %s", args, arg);
+	}
+	Free(arg);
+	Replace(args, t);
     }
 
     /* Export the names of the URL and port into the environment. */
@@ -1485,7 +1492,7 @@ Script_action(ia_t ia, unsigned argc, const char **argv)
     c->keyboard_lock = keyboard_lock;
     name = push_cb(NULL, 0, async? &async_script_cb: &script_cb, (task_cbh)c);
     Replace(c->parent_name, Asprintf("@%s", name));
-    vctrace(TC_SCRIPT, "%s script process is %d\n", c->parent_name, (int)c->pid);
+    vtrace(TC_SCRIPT, "%s script process is %d\n", c->parent_name, (int)c->pid);
 
     if (keyboard_lock) {
 	disable_keyboard(DISABLE, IMPLICIT, AnScript "() start");
@@ -1507,21 +1514,16 @@ Prompt_action(ia_t ia, unsigned argc, const char **argv)
     unsigned i;
     const char **nargv = NULL;
     int nargc = 0;
-#if !defined(_WIN32) /*[*/
-    console_desc_t *t;
-    const char *errmsg;
-#else /*]*/
-    const char *x3270if_path;
-#endif /*]*/
 
     action_debug(AnPrompt, ia, argc, argv);
     if (check_argc(AnPrompt, argc, 0, 3) < 0) {
 	return false;
     }
 
-#if !defined(_WIN32) /*[*/
+#if !defined(_WIN32)  && !defined(__APPLE__) /*[*/
     /* Find a console emulator to run the prompt in. */
-    t = find_console(&errmsg);
+    const char *errmsg;
+    console_desc_t *t = find_console(&errmsg);
     if (t == NULL)  {
 	popup_an_error(AnPrompt "(): console program:\n%s", errmsg);
 	return false;
@@ -1529,16 +1531,25 @@ Prompt_action(ia_t ia, unsigned argc, const char **argv)
 #endif /*]*/
 
     /* Make sure x3270if is available. */
-    if
 #if !defined(_WIN32) /*[*/
-        (find_in_path("x3270if") == NULL)
+# define X3270IF_EXECUTABLE "x3270if"
 #else /*][*/
-	((x3270if_path = find_in_path("x3270if.exe")) == NULL)
+# define X3270IF_EXECUTABLE "x3270if.exe"
 #endif /*]*/
-    {
-	popup_an_error(AnPrompt "(): can't find x3270if");
+    const char *x3270if_path = find_in_path(X3270IF_EXECUTABLE);
+    if (x3270if_path == NULL) {
+	popup_an_error(AnPrompt "(): can't find %s", X3270IF_EXECUTABLE);
 	return false;
     }
+
+#if defined(__APPLE__) /*[*/
+    /* Make sure mtrun is available. */
+    const char *mtrun_path = find_in_path("mtrun.sh");
+    if (mtrun_path == NULL) {
+	popup_an_error(AnPrompt "(): can't find mtrun.sh");
+	return false;
+    }
+#endif /*]*/
 
     if (appres.alias != NULL) {
 	params[0] = appres.alias;
@@ -1571,10 +1582,32 @@ Prompt_action(ia_t ia, unsigned argc, const char **argv)
 	txdFree(new_param);
     }
 
+#if defined(__APPLE__) /*[*/
+    /* Create the inner script. */
+    char *inner_script = NewString("/tmp/innerXXXXXX");
+    FILE *inner = fdopen(mkstemp(inner_script), "w");
+    fprintf(inner, "#!/bin/sh\n");
+    fprintf(inner, "# x3270 prompt inner Terminal script\n");
+    fprintf(inner, "echo $$>$1\n");
+    fprintf(inner, "echo '\033[2J\033[H\033]0;%s Prompt\007'\n", params[0]);
+    fprintf(inner, "'%s' -t $2 -I '%s'%s%s || (echo 'Press <Enter>'; read x)\n",
+	    x3270if_path,
+	    params[0],
+	    (params[1] != NULL)? txAsprintf(" -H '%s'", params[1]): "",
+	    (params[2] != NULL)? txAsprintf(" -L '%s'", params[2]): "");
+    fclose(inner);
+    (void) chmod(inner_script, 0700);
+#endif /*]*/
+
     array_add(&nargv, nargc++, KwDashAsync);
     array_add(&nargv, nargc++, KwDashSingle);
     array_add(&nargv, nargc++, KwDashNoStderr);
 #if !defined(_WIN32) /*[*/
+# if defined(__APPLE__) /*[*/
+    array_add(&nargv, nargc++, mtrun_path);
+    array_add(&nargv, nargc++, inner_script);
+    array_add(&nargv, nargc++, PORT_SUB);
+# else
     nargc = console_args(t, txAsprintf("%s>", params[0]), &nargv, nargc);
     array_add(&nargv, nargc++, "/bin/sh");
     array_add(&nargv, nargc++, "-c");
@@ -1584,6 +1617,7 @@ Prompt_action(ia_t ia, unsigned argc, const char **argv)
 		params[0],
 		(params[1] != NULL)? txAsprintf(" -H '%s'", params[1]): "",
 		(params[2] != NULL)? txAsprintf(" -L '%s'", params[2]): ""));
+# endif /*]*/
 #else /*][*/
     array_add(&nargv, nargc++, KwDashSingle);
     array_add(&nargv, nargc++, "cmd.exe");

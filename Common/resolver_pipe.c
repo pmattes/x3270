@@ -208,7 +208,7 @@ void
 rp_cancel(rp_t rp)
 {
     if (rp->slot >= 0) {
-	vctrace(TC_DNS, "Canceling resolver slot %d\n", rp->slot);
+	vtrace(TC_DNS, "Canceling resolver slot %d\n", rp->slot);
 	rp->slot = -1;
 	rp->pending_cancels++;
     }
@@ -232,14 +232,14 @@ rp_resolve(rp_t rp, const char *host, const char *portname, int pf, const char *
     }
 
     if (rv == RHP_PENDING) {
-	vctrace(TC_DNS, "Resolving %s/%s, slot is %d\n",
+	vtrace(TC_DNS, "Resolving %s/%s, slot is %d\n",
 		scatv(host), portname? scatv(portname): "(none)",
 		rp->slot);
 	return RP_PENDING;
     }
 
     /* Worked synchronously. */
-    vctrace(TC_DNS, "%s/%s resolved synchronously, %d address%s\n",
+    vtrace(TC_DNS, "%s/%s resolved synchronously, %d address%s\n",
 	    scatv(host), portname? scatv(portname): "(none)",
 	    rp->num_ha, (rp->num_ha == 1)? "": "es");
     ++n_complete; /* assume it took no time */
@@ -341,12 +341,12 @@ resolve_done(iosrc_t fd, ioid_t id)
     slot = (int)slot_byte;
     if (slot != rp->slot) {
 	/* Canceled request. */
-	vctrace(TC_DNS, "Cleaning up canceled resolver slot %d\n", slot);
+	vtrace(TC_DNS, "Cleaning up canceled resolver slot %d\n", slot);
 	++n_canceled;
 	cleanup_host_and_port(slot);
 	assert(rp->pending_cancels > 0);
 	if (!--rp->pending_cancels && !ACTIVE(rp)) {
-	    vctrace(TC_DNS, "Cleaning up orphaned rp\n");
+	    vtrace(TC_DNS, "Cleaning up orphaned rp\n");
 	    rp_orphan_free(rp);
 	}
 	return;
@@ -361,10 +361,10 @@ resolve_done(iosrc_t fd, ioid_t id)
 	    &rp->port, &errmsg, NUM_HA, &rp->num_ha);
 
     if (RHP_IS_ERROR(rv)) {
-	vctrace(TC_DNS, "Resolution failed in %ss: %s\n", display_us(cs), scatv(errmsg));
+	vtrace(TC_DNS, "Resolution failed in %ss: %s\n", display_us(cs), scatv(errmsg));
 	(rp->complete)(rp, rp->context, false, errmsg);
     } else {
-	vctrace(TC_DNS, "Resolution complete, %d address%s in %ss\n",
+	vtrace(TC_DNS, "Resolution complete, %d address%s in %ss\n",
 		rp->num_ha, (rp->num_ha == 1)? "": "es",
 		display_us(cs));
 	if (!min_us || cs < min_us) {

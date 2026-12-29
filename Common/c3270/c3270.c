@@ -944,7 +944,7 @@ synchronous_signal(iosrc_t fd, ioid_t id)
     }
 
     if (!escaped) {
-	vctrace(TC_UI, "Ignoring synchronous signals\n");
+	vtrace(TC_UI, "Ignoring synchronous signals\n");
 	return;
     }
 
@@ -963,12 +963,12 @@ synchronous_signal(iosrc_t fd, ioid_t id)
     /* Handle SIGINT first. */
     if (got_sigint) {
 	if (command_running) {
-	    vctrace(TC_UI, "SIGINT while running an action\n");
+	    vtrace(TC_UI, "SIGINT while running an action\n");
 	    abort_script_by_cb(command_cb.shortname);
 	} else if (!aux_input) {
-	    vctrace(TC_UI, "SIGINT at the normal prompt -- ignoring\n");
+	    vtrace(TC_UI, "SIGINT at the normal prompt -- ignoring\n");
 	} else {
-	    vctrace(TC_UI, "SIGINT with aux input -- aborting action\n");
+	    vtrace(TC_UI, "SIGINT with aux input -- aborting action\n");
 #if defined(HAVE_LIBREADLINE) /*[*/
 	    rl_callback_handler_remove();
 #endif /*]*/
@@ -990,10 +990,10 @@ synchronous_signal(iosrc_t fd, ioid_t id)
     if (got_sigtstp) {
 	if (command_running) {
 	    /* Defer handling until command completes. */
-	    vctrace(TC_UI, "SIGTSTP while running an action -- deferring\n");
+	    vtrace(TC_UI, "SIGTSTP while running an action -- deferring\n");
 	    sigtstp_pending = true;
 	} else {
-	    vctrace(TC_UI, "SIGTSTP at the %s\n", (pager.pid == 0)? "prompt": "pager");
+	    vtrace(TC_UI, "SIGTSTP at the %s\n", (pager.pid == 0)? "prompt": "pager");
 #if defined(HAVE_LIBREADLINE) /*[*/
 	    rl_callback_handler_remove();
 #endif /*]*/
@@ -1044,12 +1044,12 @@ static void
 windows_sigint(iosrc_t fd, ioid_t id)
 {
     if (command_running) {
-	vctrace(TC_UI, "SIGINT while running an action\n");
+	vtrace(TC_UI, "SIGINT while running an action\n");
 	abort_script_by_cb(command_cb.shortname);
     } else if (!aux_input) {
-	vctrace(TC_UI, "SIGINT at the normal prompt -- ignoring\n");
+	vtrace(TC_UI, "SIGINT at the normal prompt -- ignoring\n");
     } else {
-	vctrace(TC_UI, "SIGINT with aux input -- handled when 0-length read arrives\n");
+	vtrace(TC_UI, "SIGINT with aux input -- handled when 0-length read arrives\n");
     }
 }
 #endif /*]*/
@@ -1141,7 +1141,7 @@ display_prompt(void)
 static void
 enable_input(enum imode mode)
 {
-    vctrace(TC_UI, "enable_input(%s)\n", (mode == LINE)? "LINE": "KEY");
+    vtrace(TC_UI, "enable_input(%s)\n", (mode == LINE)? "LINE": "KEY");
     inthread.mode = mode;
     SetEvent(inthread.enable_event);
 }
@@ -1182,10 +1182,10 @@ c3270_input(iosrc_t fd, ioid_t id)
     c3270_input_id = NULL_IOID;
 #else /*][*/
     if (inthread.nr < 0) {
-	vctrace(TC_UI, "c3270_input: input failed\n");
+	vtrace(TC_UI, "c3270_input: input failed\n");
 	enable_input(LINE);
     }
-    vctrace(TC_UI, "c3270_input: got %d bytes\n", inthread.nr);
+    vtrace(TC_UI, "c3270_input: got %d bytes\n", inthread.nr);
     command = inthread.buf;
 #endif /*]*/
 
@@ -1207,7 +1207,7 @@ c3270_input(iosrc_t fd, ioid_t id)
 	 */
 	if (aux_input) {
 	    /* Abort the input. */
-	    vctrace(TC_UI, "Aborting auxiliary input\n");
+	    vtrace(TC_UI, "Aborting auxiliary input\n");
 	    aux_input = false;
 	    aux_pwinput = false;
 	    echo_mode(true);
@@ -1274,7 +1274,7 @@ c3270_input(iosrc_t fd, ioid_t id)
 		    *s? txdFree(base64_encode(s)): "\"\""));
 	reset_prompt();
     } else {
-	vctrace(TC_UI, "%s> got '%s\\n'\n", app, sncatv(s, strlen(s)));
+	vtrace(TC_UI, "%s> got '%s\\n'\n", app, sncatv(s, strlen(s)));
 	c3270_push_command(s);
     }
 
@@ -1363,7 +1363,7 @@ interact(void)
 static void
 pager_exit(ioid_t id, int status)
 {
-    vctrace(TC_UI, "pager exited with status %d\n", status);
+    vtrace(TC_UI, "pager exited with status %d\n", status);
 
     if (pager.pid == 0) {
 	sigtstp_pending = false;
@@ -1376,7 +1376,7 @@ pager_exit(ioid_t id, int status)
 
 	/* Process a pending stop. */
 	if (sigtstp_pending) {
-	    vctrace(TC_UI, "Processing deferred SIGTSTP on pager exit\n");
+	    vtrace(TC_UI, "Processing deferred SIGTSTP on pager exit\n");
 	    sigtstp_pending = false;
 #if defined(HAVE_LIBREADLINE) /*[*/
 	    rl_callback_handler_remove();
@@ -1451,7 +1451,7 @@ start_pager(void)
 static void
 stop_pager(void)
 {
-    vctrace(TC_UI, "stop pager\n");
+    vtrace(TC_UI, "stop pager\n");
 #if !defined(_WIN32) /*[*/
     if (pager.fp != NULL) {
 	if (pager.fp != stdout) {
@@ -1475,7 +1475,7 @@ pager_key_done(void)
     char *p;
 
     pager.flushing = inthread.buf[0] == 'q';
-    vctrace(TC_UI, "Got pager key%s\n", pager.flushing? " (quit)": "");
+    vtrace(TC_UI, "Got pager key%s\n", pager.flushing? " (quit)": "");
 
     /* Overwrite the prompt and reset. */
     printf("\r%*s\r", (pager.nw > 0)? pager.nw: 79, "");
@@ -1507,7 +1507,7 @@ pager_output(const char *s, bool success)
 
     if (pager.residual != NULL) {
 	/* Output is pending already. */
-	vctrace(TC_UI, "pager accumulate\n");
+	vtrace(TC_UI, "pager accumulate\n");
 	pager.residual = Realloc(pager.residual,
 		strlen(pager.residual) + strlen(s) + 2);
 	strcat(strcat(pager.residual, "\n"), s);
@@ -1520,7 +1520,7 @@ pager_output(const char *s, bool success)
 
 	/* Pause for a screenful. */
 	if (pager.rowcnt >= (pager.rows - 1)) {
-	    vctrace(TC_UI, "pager pausing\n");
+	    vtrace(TC_UI, "pager pausing\n");
 	    Replace(pager.residual, NewString(s));
 	    screen_color(PC_PROMPT);
 	    pager.nw = printf(PAGER_PROMPT);
@@ -1804,7 +1804,7 @@ static void
 command_data(task_cbh handle, const char *buf, size_t len, bool success)
 {
     if (handle != (tcb_t *)&command_cb) {
-	vctrace(TC_UI, "command_data: no match\n");
+	vtrace(TC_UI, "command_data: no match\n");
 	return;
     }
 
@@ -1825,7 +1825,7 @@ command_reqinput(task_cbh handle, const char *buf, size_t len, bool echo)
     const char *p;
 
     if (handle != (tcb_t *)&command_cb) {
-	vctrace(TC_UI, "command_reqinput: no match\n");
+	vtrace(TC_UI, "command_reqinput: no match\n");
 	return;
     }
 
@@ -1857,11 +1857,11 @@ static bool
 command_done(task_cbh handle, bool success, bool abort)
 {
     if (handle != (tcb_t *)&command_cb) {
-	vctrace(TC_UI, "command_data: no match\n");
+	vtrace(TC_UI, "command_data: no match\n");
 	return true;
     }
 
-    vctrace(TC_UI, "command complete\n");
+    vtrace(TC_UI, "command complete\n");
 
     command_running = false;
 
@@ -1889,7 +1889,7 @@ command_done(task_cbh handle, bool success, bool abort)
 #if !defined(_WIN32) /*[*/
 	/* Process a pending stop. */
 	if (sigtstp_pending) {
-	    vctrace(TC_UI, "Processing deferred SIGTSTP on command completion\n");
+	    vtrace(TC_UI, "Processing deferred SIGTSTP on command completion\n");
 	    sigtstp_pending = false;
 # if defined(HAVE_LIBREADLINE) /*[*/
 	    rl_callback_handler_remove();
@@ -2235,6 +2235,28 @@ product_auto_oversize(void)
 }
 
 /**
+ * @brief Check if running on a PTY (terminal emulator on a graphics display)
+ *
+ * @returns true if PTY
+ */
+bool
+on_pty(void)
+{
+#if defined(_WIN32) || defined(__APPLE__) /*[*/
+    return true;
+#else /*][*/
+    const char *tty = ttyname(0);
+# if defined(__linux__) /*[*/
+    return !strncmp(tty, "/dev/pts/", 9);
+# else /*][*/
+    return !strncmp(tty, "/dev/pts/", 9) ||
+	    (!strncmp(tty, "/dev/tty", 8) &&
+	     strchr("pqrstuvwxyzPQRSTUVWXYZ", tty[8]) != NULL);
+# endif /*]*/
+#endif /*]*/
+}
+
+/**
  * Set appres defaults that are specific to this product.
  */
 void
@@ -2245,14 +2267,11 @@ product_set_appres_defaults(void)
     appres.interactive.do_confirms = true;
     appres.interactive.menubar = true;
     appres.interactive.save_lines = 4096;
-#if defined(_WIN32) /*[*/
-    appres.trace_monitor = true;
-#else /*][*/
+    appres.trace_monitor = on_pty();
+#if !defined(_WIN32) /*[*/
     appres.c3270.meta_escape = NewString(KwAuto);
     appres.c3270.curses_keypad = true;
     appres.c3270.mouse = true;
-#endif /*]*/
-#if !defined(_WIN32) /*[*/
 # if defined(CURSES_WIDE) /*[*/
     appres.c3270.acs = true;
 # else /*][*/

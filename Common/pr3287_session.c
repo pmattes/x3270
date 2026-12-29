@@ -240,7 +240,7 @@ pr3287_reap_now(void)
 
     assert(pr3287_state == PRS_TERMINATING);
 
-    vctrace(TC_PRINT, "Waiting for old printer session to exit.\n");
+    vtrace(TC_PRINT, "Waiting for old printer session to exit.\n");
 #if !defined(_WIN32) /*[*/
     if (waitpid(pr3287_pid, &status, 0) < 0) {
 	popup_an_errno(errno, "Printer process waitpid() failed");
@@ -285,7 +285,7 @@ pr3287_reap_now(void)
     }
 #endif /*]*/
 
-    vctrace(TC_PRINT, "Old printer session exited.\n");
+    vtrace(TC_PRINT, "Old printer session exited.\n");
     pr3287_state = PRS_NONE;
     st_changed(ST_PRINTER, false);
 }
@@ -296,7 +296,7 @@ delayed_start(ioid_t id _is_unused)
 {
     assert(pr3287_state == PRS_DELAY);
 
-    vctrace(TC_PRINT, "Printer session start delay complete.\n");
+    vtrace(TC_PRINT, "Printer session start delay complete.\n");
 
     /* Start the printer. */
     pr3287_state = PRS_NONE;
@@ -371,7 +371,7 @@ pr3287_session_start(const char *lu)
 	 * Remember what was requested, and set a timeout to start the
 	 * new session.
 	 */
-	vctrace(TC_PRINT, "Delaying printer session start %dms.\n",
+	vtrace(TC_PRINT, "Delaying printer session start %dms.\n",
 		get_printer_delay_ms());
 	Replace(pr3287_delay_lu, NewString(lu));
 	pr3287_delay_associated = pr3287_associated;
@@ -392,7 +392,7 @@ pr3287_session_start(const char *lu)
 	 * get in after a manual stop. This is needed because we can't
 	 * distinguish a manual from an automatic start.
 	 */
-	vctrace(TC_PRINT, "Delaying printer session start %dms after exit.\n",
+	vtrace(TC_PRINT, "Delaying printer session start %dms after exit.\n",
 		get_printer_delay_ms());
 	Replace(pr3287_delay_lu, NewString(lu));
 	pr3287_delay_associated = pr3287_associated;
@@ -483,7 +483,7 @@ pr3287_start_now(const char *lu, bool associated)
 	cmdlineName = ResLuCommandLine;
     }
 
-    vctrace(TC_PRINT, "Starting %s%s printer session.\n", lu, associated? " associated": "");
+    vtrace(TC_PRINT, "Starting %s%s printer session.\n", lu, associated? " associated": "");
 
     /* Create a listening socket for pr3287 to connect back to. */
     pr3287_ls = socket(PF_INET, SOCK_STREAM, 0);
@@ -700,7 +700,7 @@ pr3287_start_now(const char *lu, bool associated)
     cmd_text = vb_consume(&r);
 
 #if !defined(_WIN32) /*[*/
-    vctrace(TC_PRINT, "Printer command: %s\n", cmd_text);
+    vtrace(TC_PRINT, "Printer command: %s\n", cmd_text);
 
     /* Make pipes for printer's stdout and stderr. */
     if (pipe(stdout_pipe) < 0) {
@@ -770,9 +770,9 @@ pr3287_start_now(const char *lu, bool associated)
 	cp_cmdline = cmd_text;
     }
 
-    vctrace(TC_PRINT, "Printer command: %s\n", cp_cmdline);
+    vtrace(TC_PRINT, "Printer command: %s\n", cp_cmdline);
     if (printerName != NULL) {
-	vctrace(TC_PRINT, "Printer (via %%PRINTER%%): %s\n", printerName);
+	vtrace(TC_PRINT, "Printer (via %%PRINTER%%): %s\n", printerName);
     }
 
     /* Create a named pipe for pr3287's stderr. */
@@ -862,7 +862,7 @@ pr3287_data(struct pr3o *p, bool is_err)
 	return;
     }
     if (nr == 0) {
-	vctrace(TC_PRINT, "Printer session %s EOF.\n", is_err? "stderr": "stdout");
+	vtrace(TC_PRINT, "Printer session %s EOF.\n", is_err? "stderr": "stdout");
 	if (pr3287_stderr.timeout_id != NULL_IOID) {
 	    /*
 	     * Append a termination error message to whatever the
@@ -983,7 +983,7 @@ pr3287_stop_sync(void)
 static void
 pr3287_sync_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 {
-    vctrace(TC_PRINT, "Input or EOF on printer sync socket.\n");
+    vtrace(TC_PRINT, "Input or EOF on printer sync socket.\n");
     assert(pr3287_state >= PRS_RUNNING);
 
     /*
@@ -1027,7 +1027,7 @@ pr3287_accept(iosrc_t fd _is_unused, ioid_t id)
     if (pr3287_sync == INVALID_SOCKET) {
 	popup_a_sockerr("accept(printer sync)");
     } else {
-	vctrace(TC_PRINT, "Accepted sync connection from printer.\n");
+	vtrace(TC_PRINT, "Accepted sync connection from printer.\n");
 
 #if !defined(_WIN32) /*[*/
 	fcntl(pr3287_sync, F_SETFD, 1);
@@ -1076,7 +1076,7 @@ pr3287_cleanup_io(void)
      * to exit gracefully.
      */
     if (pr3287_sync != INVALID_SOCKET) {
-	vctrace(TC_PRINT, "Stopping printer by shutting down sync socket.\n");
+	vtrace(TC_PRINT, "Stopping printer by shutting down sync socket.\n");
 	assert(pr3287_ls == INVALID_SOCKET);
 
 	/* The separate shutdown() call is likely redundant. */
@@ -1177,7 +1177,7 @@ pr3287_session_check(
     }
 #endif /*]*/
 
-    vctrace(TC_PRINT, "Printer session exited.\n");
+    vtrace(TC_PRINT, "Printer session exited.\n");
 
     /* Stop any pending printer kill request. */
     if (pr3287_state == PRS_SHUTDOWN) {
@@ -1227,7 +1227,7 @@ pr3287_session_check(
 static void
 pr3287_kill(ioid_t id _is_unused)
 {
-    vctrace(TC_PRINT, "Forcibly terminating printer session.\n");
+    vtrace(TC_PRINT, "Forcibly terminating printer session.\n");
 
     /* Kill the process. */
 #if defined(_WIN32) /*[*/
@@ -1249,7 +1249,7 @@ pr3287_session_stop(void)
 {
     switch (pr3287_state) {
     case PRS_DELAY:
-	vctrace(TC_PRINT, "Canceling delayed printer session start.\n");
+	vtrace(TC_PRINT, "Canceling delayed printer session start.\n");
 	assert(pr3287_delay_id != NULL_IOID);
 	RemoveTimeOut(pr3287_delay_id);
 	pr3287_delay_id = NULL_IOID;
@@ -1265,7 +1265,7 @@ pr3287_session_stop(void)
 	return;
     }
 
-    vctrace(TC_PRINT, "Stopping printer session.\n");
+    vtrace(TC_PRINT, "Stopping printer session.\n");
 
     pr3287_cleanup_io();
 

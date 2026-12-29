@@ -28,7 +28,8 @@
 # x3270 APL bugfix validation
 
 import os
-from subprocess import Popen, DEVNULL
+import shutil
+from subprocess import Popen, DEVNULL, run
 import tempfile
 import unittest
 
@@ -37,7 +38,7 @@ from Common.Test.playback import playback
 import x3270.Test.vfb as vfb
 
 @unittest.skipUnless(vfb.server_test(), vfb.no_server)
-@unittest.skipIf(os.system('import -h 2>/dev/null') != 256, 'ImageMagick needed for tests')
+@unittest.skipUnless(shutil.which('import'), 'ImageMagick needed for tests')
 @requests_timeout
 class TestX3270BadAplDraw(cti):
 
@@ -56,9 +57,11 @@ class TestX3270BadAplDraw(cti):
 
                 # Start x3270.
                 x3270_port, ts = unused_port()
+                env = v.Env.copy()
+                env['OIANOSCRIPT'] = '1'
                 x3270 = Popen(vgwrap(['x3270', '-efont', 'fixed', '-utenv',
                     '-httpd', f'127.0.0.1:{x3270_port}',
-                    f'127.0.0.1:{playback_port}']), stdout=DEVNULL, env=v.Env)
+                    f'127.0.0.1:{playback_port}']), stdout=DEVNULL, env=env)
                 self.children.append(x3270)
                 self.check_listen(x3270_port)
                 ts.close()
@@ -82,15 +85,15 @@ class TestX3270BadAplDraw(cti):
                 else:
                     (handle, name) = tempfile.mkstemp(suffix=".bmp")
                     os.close(handle)
-                self.assertEqual(0, os.system(f'import -display {v.Display} -window {wid} "{name}"'))
+                self.assertEqual(0, run(['import', '-display', v.Display, '-window', wid, name]).returncode)
 
             # Wait for the processes to exit.
             self.get(f'http://127.0.0.1:{x3270_port}/3270/rest/json/Quit()')
             self.vgwait(x3270)
 
         # Make sure the image is correct.
-        rv1 = os.system(f'cmp -s {name} x3270/Test/badapl.bmp')
-        rv2 = os.system(f'cmp -s {name} x3270/Test/badapl2.bmp')
+        rv1 = run(['cmp', '-s', name, 'x3270/Test/badapl.bmp']).returncode
+        rv2 = run(['cmp', '-s', name, 'x3270/Test/badapl2.bmp']).returncode
         self.assertTrue(rv1 == 0 or rv2 == 0, f'Screen image {name} did not match reference images x3270/Test/badapl.bmp or x3270/Test/badapl2.bmp')
         if not 'GENERATE' in os.environ:
             os.unlink(name)

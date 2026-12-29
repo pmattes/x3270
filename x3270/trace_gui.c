@@ -62,10 +62,15 @@ trace_gui_bad_size(const char *default_value)
 	    default_value);
 }
 
-/* Callback for "Trace" button on trace popup. */
+/**
+ * @brief Callback for the "Trace all" and "Trace Keymaps" buttons on the trace popup.
+ *
+ * @param[in] w			Dialog widget
+ * @param[in] client_data	Value widget or trace file name
+ * @param[in] just_keymaps	true if just tracing keymaps
+ */
 static void
-tracefile_callback(Widget w, XtPointer client_data,
-	XtPointer call_data _is_unused)
+trace_callback(Widget w, XtPointer client_data, bool just_keymaps)
 {
     char *tfn = NULL;
 
@@ -74,10 +79,36 @@ tracefile_callback(Widget w, XtPointer client_data,
     } else {
 	tfn = (char *)client_data;
     }
-    tracefile_ok(tfn);
+    tracefile_ok(tfn, just_keymaps);
     if (w) {
 	XtPopdown(trace_shell);
     }
+}
+
+/**
+ * @brief Callback for the "Trace All" button on the trace popup.
+ *
+ * @param[in] w			Dialog widget
+ * @param[in] client_data	Value widget or trace file name
+ * @param[in] call_data		Unused
+ */
+static void
+trace_all_callback(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
+{
+    trace_callback(w, client_data, false);
+}
+
+/**
+ * @brief Callback for the "Trace Keymaps" button on the trace popup.
+ *
+ * @param[in] w			Dialog widget
+ * @param[in] client_data	Value widget or trace file name
+ * @param[in] call_data		Unused
+ */
+static void
+trace_keymap_callback(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
+{
+    trace_callback(w, client_data, true);
 }
 
 /**
@@ -87,8 +118,7 @@ static void
 create_trace_popup(void)
 {
     if (trace_shell == NULL) {
-	trace_shell = create_form_popup("trace", tracefile_callback, NULL,
-		FORM_NO_WHITE, &trace_fctx);
+	trace_shell = create_form_popup("trace", trace_all_callback, trace_keymap_callback, FORM_NO_WHITE, &trace_fctx);
     }
 }
 

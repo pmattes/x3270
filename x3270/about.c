@@ -69,6 +69,7 @@
 
 static Widget about_shell = NULL;
 static Widget about_form;
+static enum which { ABOUT_NOTHING, ABOUT_COPYRIGHT, ABOUT_CONFIG, ABOUT_STATUS } about_which;
 
 /* Called when OK is pressed on the about popup */
 static void
@@ -80,11 +81,62 @@ saw_about(Widget w _is_unused, XtPointer client_data _is_unused,
 
 /* Called when the about popup is popped down */
 static void
-destroy_about(Widget w _is_unused, XtPointer client_data _is_unused,
+about_popped_down(Widget w _is_unused, XtPointer client_data _is_unused,
 	XtPointer call_data _is_unused)
 {
-    XtDestroyWidget(about_shell);
+    XtDestroyWidget(w);
+}
+
+/* Called when the about popup is destroyed */
+static void
+about_destroyed(Widget w _is_unused, XtPointer client_data _is_unused,
+	XtPointer call_data _is_unused)
+{
     about_shell = NULL;
+    about_which = ABOUT_NOTHING;
+}
+
+/**
+ * @brief Change notification for window rescale or window moving.
+ *
+ * @param[in] value	Unused
+ */
+void
+about_redo(bool value _is_unused)
+{
+    if (about_shell != NULL) {
+	enum which save_which = about_which;
+	XtDestroyWidget(about_shell);
+
+	switch (save_which) {
+	case ABOUT_COPYRIGHT:
+	    popup_about_copyright();
+	    break;
+	case ABOUT_CONFIG:
+	    popup_about_config();
+	    break;
+	case ABOUT_STATUS:
+	    popup_about_status();
+	    break;
+	default:
+	    break;
+	}
+    }
+}
+
+/**
+ * @brief Register for rescale and move events.
+ */
+static void
+about_register(void)
+{
+    static bool registered = false;
+
+    if (!registered) {
+	register_schange(ST_RESCALE, about_redo);
+        register_schange(ST_MOVING, about_redo);
+	registered = true;
+    }
 }
 
 /* Return a time difference in English */
@@ -233,6 +285,9 @@ get_icon(void)
 void
 popup_about_copyright(void)
 {
+    about_register();
+    about_which = ABOUT_COPYRIGHT;
+
     Widget w = NULL, w_prev = NULL;
     Widget left_anchor = NULL;
     int vd = 4;
@@ -283,9 +338,9 @@ DAMAGE.";
 	"aboutCopyrightPopup", transientShellWidgetClass, toplevel,
 	XtNtransientFor, toplevel,
 	NULL);
-    XtAddCallback(about_shell, XtNpopupCallback, place_popup,
-	(XtPointer) CenterP);
-    XtAddCallback(about_shell, XtNpopdownCallback, destroy_about,
+    XtAddCallback(about_shell, XtNpopdownCallback, about_popped_down,
+	NULL);
+    XtAddCallback(about_shell, XtNdestroyCallback, about_destroyed,
 	NULL);
     XtOverrideTranslations(about_shell, common_translations());
 
@@ -353,6 +408,9 @@ are met:", 4);
 void
 popup_about_config(void)
 {
+    about_register();
+    about_which = ABOUT_CONFIG;
+
     Widget w = NULL, w_prev = NULL;
     Widget v = NULL;
     Widget left_anchor = NULL;
@@ -365,9 +423,9 @@ popup_about_config(void)
 	"aboutConfigPopup", transientShellWidgetClass, toplevel,
 	XtNtransientFor, toplevel,
 	NULL);
-    XtAddCallback(about_shell, XtNpopupCallback, place_popup,
-	(XtPointer) CenterP);
-    XtAddCallback(about_shell, XtNpopdownCallback, destroy_about,
+    XtAddCallback(about_shell, XtNpopdownCallback, about_popped_down,
+	NULL);
+    XtAddCallback(about_shell, XtNdestroyCallback, about_destroyed,
 	NULL);
     XtOverrideTranslations(about_shell, common_translations());
 
@@ -421,22 +479,14 @@ popup_about_config(void)
     MAKE_LABEL(xbuf, 0);
     XtFree(xbuf);
 
-    if (dbcs) {
+    if (dbcs && nss.dfd != NULL) {
 	MAKE_LABEL(get_message("emulatorFontDbcs"), 4);
 	MAKE_VALUE(full_efontname_dbcs);
     }
 
     MAKE_LABEL(get_message("displayCharacterSet"), 4);
-    if (!efont_matches) {
-	xbuf = Asprintf("ascii-7 (%s %s, %s %s)",
-		get_message("require"), display_charset(),
-		get_message("have"), efont_charset);
-	MAKE_VALUE(xbuf);
-	XtFree(xbuf);
-    } else {
-	MAKE_VALUE(efont_charset);
-    }
-    if (dbcs) {
+    MAKE_VALUE(efont_charset);
+    if (dbcs && nss.dfd != NULL) {
 	MAKE_LABEL(get_message("displayCharacterSetDbcs"), 4);
 	MAKE_VALUE(efont_charset_dbcs);
     }
@@ -550,6 +600,9 @@ popup_about_config(void)
 void
 popup_about_status(void)
 {
+    about_register();
+    about_which = ABOUT_STATUS;
+
     Widget w = NULL, w_prev = NULL;
     Widget v = NULL;
     Widget left_anchor = NULL;
@@ -566,9 +619,9 @@ popup_about_status(void)
 	"aboutStatusPopup", transientShellWidgetClass, toplevel,
 	XtNtransientFor, toplevel,
 	NULL);
-    XtAddCallback(about_shell, XtNpopupCallback, place_popup,
-	(XtPointer) CenterP);
-    XtAddCallback(about_shell, XtNpopdownCallback, destroy_about,
+    XtAddCallback(about_shell, XtNpopdownCallback, about_popped_down,
+	NULL);
+    XtAddCallback(about_shell, XtNdestroyCallback, about_destroyed,
 	NULL);
     XtOverrideTranslations(about_shell, common_translations());
 

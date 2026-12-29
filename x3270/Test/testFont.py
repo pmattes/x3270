@@ -25,15 +25,19 @@
 # OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
-# x3270 Query(Font) tests
+# x3270 font selection tests
 
 import re
 import select
 import shutil
+import tempfile
 from subprocess import Popen, PIPE, DEVNULL, run
+import time
 import unittest
+from pathlib import Path
 
 from Common.Test.cti import *
+from Common.Test.playback import playback
 import x3270.Test.vfb as vfb
 
 @unittest.skipUnless(vfb.server_test(), vfb.no_server)
@@ -98,8 +102,9 @@ class TestX3270Font(cti):
             return result
 
     # Start x3270 with an invalid font and return its error output.
-    def x3270_font_error(self, args):
-        with vfb.Xvfb(self, need_fonts=True) as v:
+    def x3270_font_error(self, args, extra_font_dir=None):
+        with vfb.Xvfb(self, need_fonts=True,
+                      extra_font_dir=extra_font_dir) as v:
             env = v.Env.copy()
             env['X3270ERRSTDERR'] = '1'
             http_port, ts = unused_port()
@@ -117,6 +122,46 @@ class TestX3270Font(cti):
             stderr = x3270.stderr.read().decode('utf8')
             x3270.stderr.close()
             return stderr
+
+    # Start x3270 with a playback target and return startup error output.
+    def x3270_font_playback(self, args: list[str],
+                            expect_error: bool) -> str:
+        with vfb.Xvfb(self, need_fonts=True) as v:
+            playback_port, ts = unused_port()
+            with playback(self, 's3270/Test/ibmlink.trc',
+                          port=playback_port) as p:
+                ts.close()
+                env = v.Env.copy()
+                env['X3270ERRSTDERR'] = '1'
+                http_port, ts = unused_port()
+                x3270 = Popen(vgwrap([
+                    'x3270', '-httpd', f'127.0.0.1:{http_port}', '-utenv',
+                    *args, f'127.0.0.1:{playback_port}']),
+                    stdin=DEVNULL, stdout=DEVNULL, stderr=PIPE, env=env)
+                self.children.append(x3270)
+                ts.close()
+                self.check_listen(http_port)
+                p.send_records(4)
+                if expect_error:
+                    self.try_until(
+                        lambda: bool(select.select(
+                            [x3270.stderr], [], [], 0)[0]), 5,
+                        'x3270 did not report the font error')
+                else:
+                    end = time.monotonic() + 2
+                    while time.monotonic() < end:
+                        ready, _, _ = select.select(
+                            [x3270.stderr], [], [],
+                            min(0.1, end - time.monotonic()))
+                        self.assertFalse(ready,
+                                         'Unexpected x3270 font error')
+
+                self.get(
+                    f'http://127.0.0.1:{http_port}/3270/rest/json/Quit(-force)')
+                self.vgwait(x3270)
+                stderr = x3270.stderr.read().decode('utf8')
+                x3270.stderr.close()
+                return stderr
 
     # Assert a font metadata line with nonzero dimensions.
     def assert_font_type(self, line, prefix, font_type, encoding):
@@ -171,8 +216,44 @@ class TestX3270Font(cti):
     # x3270 partial font selector failure test.
     def test_x3270_partial_font_not_found(self):
         stderr = self.x3270_font_error(['-efont', 'x3270-no-such-font'])
-        self.assertIn('Font x3270-no-such-font:\n'
-                      'no matching font or font family found', stderr)
+        self.assertIn('Font x3270-no-such-font:\nNo matching font found', stderr)
+
+    # x3270 defective-font test.
+    def test_x3270_defective_font(self):
+        source = Path(__file__).with_name('defective-10x20.bdf')
+        font_name = '-Test-Defective-Medium-R-Normal--20-200-75-75-C-100-ISO8859-1'
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            run(['bdftopcf', str(source), '-o',
+                 str(directory / 'defective-10x20.pcf')], check=True)
+            run(['mkfontdir'], cwd=directory, check=True)
+            stderr = self.x3270_font_error([
+                '-efont', font_name,
+            ], extra_font_dir=str(directory))
+        self.assertIn("is missing 'A' (0x41)", stderr)
+
+    # x3270 -efont syntax and code page error tests.
+    def test_x3270_font_errors(self):
+        cases = [
+            (['-efont', 'fixed'], None),
+            (['-efont', ''], 'Missing or empty font name'),
+            (['-efont', 'fixed+'], 'Missing or empty font name'),
+            (['-efont', '+fixed'], 'Missing or empty font name'),
+            (['-efont', '+'], 'Missing or empty font name'),
+            (['-efont', 'fixed+fixed'], 'Too many font names'),
+            (['-codepage', '935', '-efont', 'fixed+fixed+fixed'],
+             'Too many font names'),
+            (['-codepage', '935', '-efont', 'fixed'],
+             'Must specify two font names (SBCS+DBCS)'),
+        ]
+
+        for args, expected in cases:
+            with self.subTest(args=args):
+                stderr = self.x3270_font_playback(args, expected is not None)
+                if expected is None:
+                    self.assertNotIn('font', stderr.lower())
+                else:
+                    self.assertIn(expected, stderr)
 
 if __name__ == '__main__':
     unittest.main()

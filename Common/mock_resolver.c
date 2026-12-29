@@ -97,7 +97,7 @@ mock_resolver_ready(void)
     if (mas_next != NULL) {
 	return true;
     }
-    vctrace(TC_DNS, "Mock async resolver spec exhausted\n");
+    vtrace(TC_DNS, "Mock async resolver spec exhausted\n");
     Replace(mas, NULL);
     return false;
 }
@@ -183,7 +183,7 @@ mock_resolve_host_and_port_async(const char *host, const char *portname, int pf,
     *errmsg = NULL;
 
     assert(token != NULL);
-    vctrace(TC_DNS, "Processing mock async resolver token '%s'\n", txdFree(xscatv(token, strlen(token), (ssize_t)-1, XSCQ_NONE,
+    vtrace(TC_DNS, "Processing mock async resolver token '%s'\n", txdFree(xscatv(token, strlen(token), (ssize_t)-1, XSCQ_NONE,
 		XSCF_DEFAULT)));
     if (!strcmp("fail-sync", token)) {
 	*errmsg = "Mock async resolver fail-sync";

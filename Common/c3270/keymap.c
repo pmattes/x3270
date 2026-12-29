@@ -604,7 +604,7 @@ status_ret(char *s, struct keymap *k)
     }
 
     if (s != NULL && s != ignore) {
-	vctrace(TC_UI, " %s:%d -> %s\n", current_match->file, current_match->line, s);
+	vtrace(TC_KEYMAP, " %s:%d -> %s\n", current_match->file, current_match->line, s);
     }
     if ((current_match = k) == NULL) {
 	consumed = 0;
@@ -619,7 +619,7 @@ static ioid_t kto = NULL_IOID;
 static void
 key_timeout(ioid_t id _is_unused)
 {
-    vctrace(TC_UI, "Timeout, using shortest keymap match\n");
+    vtrace(TC_UI, "Timeout, using shortest keymap match\n");
     kto = NULL_IOID;
     current_match = timeout_match;
     push_keymap_action(status_ret(timeout_match->action, NULL));
@@ -632,7 +632,7 @@ ambiguous(struct keymap *k, int nc)
     struct keymap *j;
 
     if ((j = longer_match(k, nc)) != NULL) {
-	vctrace(TC_UI, " ambiguous keymap match, shortest is %s:%d, setting timeout\n",
+	vtrace(TC_UI, " ambiguous keymap match, shortest is %s:%d, setting timeout\n",
 		j->file, j->line);
 	timeout_match = k;
 	kto = AddTimeOut(500L, key_timeout);
@@ -705,7 +705,7 @@ lookup_key(int kcode, ucs4_t ucs4, int modifiers)
 	    }
 	} else {
 	    /* Keep looking. */
-	    vctrace(TC_UI, " partial keymap match in %s:%d %s\n",
+	    vtrace(TC_UI, " partial keymap match in %s:%d %s\n",
 		    current_match->file, current_match->line,
 		    (n_shortest > 1)? " and other(s)": "");
 	    return status_ret(ignore, current_match);
@@ -739,7 +739,7 @@ lookup_key(int kcode, ucs4_t ucs4, int modifiers)
 
     /* Complain. */
     beep();
-    vctrace(TC_UI, " keymap lookup failure after partial match\n");
+    vtrace(TC_UI, " keymap lookup failure after partial match\n");
     return status_ret(ignore, NULL);
 }
 
@@ -1107,6 +1107,10 @@ decode_key(int k, ucs4_t ucs4, int hint)
 	}
 	if (ucs4 == ' ') {
 	    vb_appends(&r, "space");
+	    break;
+	}
+	if (ucs4 == 0x7f) {
+	    vb_appends(&r, "<Key>U+007f");
 	    break;
 	}
 

@@ -89,7 +89,7 @@ def build_screen(text: bytes, rows: int, columns: int) -> bytes:
     return ret
 
 class chinese(tn3270.tn3270_server):
-    '''TN3270 protocol server for displaying a CP935 Chinese poem.'''
+    '''TN3270 protocol server for displaying a CP935 Chinese poem'''
 
     # Consume terminal input and validate the QueryReply charset information.
     def rcv_data_cooked(self, data: bytes,

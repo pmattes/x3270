@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2008-2025 Paul Mattes.
+ * Copyright (c) 2008-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -7280,25 +7280,28 @@ static uni16_t *cur_uni16 = NULL;
 ucs4_t
 ebcdic_dbcs_to_unicode(ebc_t c, unsigned flags)
 {
-    	int row, col;
-	int ix;
+    ucs4_t undef = (flags & EUO_BLANK_UNDEF)? 0x3000: 0;
 
-	if (cur_uni16 == NULL || c < 0x100)
-	    	return (flags & EUO_BLANK_UNDEF)? 0x3000: 0;
+    if (cur_uni16 == NULL || c < 0x100) {
+	return undef;
+    }
 
-	if (c == 0x4040)
-		return 0x3000;
+    if (c == 0x4040) {
+	/* EBCDIC DBCS space. */
+	return 0x3000;
+    }
 
-	row = (c >> 7) & 0x1ff;
-	if (cur_uni16->ebc2u[row] == NULL)
-	    	return (flags & EUO_BLANK_UNDEF)? 0x3000: 0;
-	col = (c & 0x7f) * 2;
-	ix = ((cur_uni16->ebc2u[row][col] & 0xff) << 8) |
+    int row = (c >> 7) & 0x1ff;
+    if (cur_uni16->ebc2u[row] == NULL) {
+	return undef;
+    }
+    int col = (c & 0x7f) * 2;
+    int ix = ((cur_uni16->ebc2u[row][col] & 0xff) << 8) |
 	      (cur_uni16->ebc2u[row][col + 1] & 0xff);
-	if (ix)
-	    	return ix;
-	else
-	    	return (flags & EUO_BLANK_UNDEF)? 0x3000: 0;
+    if (ix) {
+	return ix;
+    }
+    return undef;
 }
 
 /*
@@ -7308,21 +7311,24 @@ ebcdic_dbcs_to_unicode(ebc_t c, unsigned flags)
 ebc_t
 unicode_to_ebcdic_dbcs(ucs4_t u)
 {
-    	int row, col;
-	int ix;
+    int row, col;
+    int ix;
 
-	if (cur_uni16 == NULL || !u)
-		return 0;
-	if (u == 0x3000)
-		return 0x4040;
+    if (cur_uni16 == NULL || !u) {
+	return 0;
+    }
+    if (u == 0x3000) {
+	return 0x4040;
+    }
 
-	row = (u >> 7) & 0x1ff;
-	if (cur_uni16->u2ebc[row] == NULL)
-	    	return 0;
-	col = (u & 0x7f) * 2;
-	ix = ((cur_uni16->u2ebc[row][col] & 0xff) << 8) |
-	      (cur_uni16->u2ebc[row][col + 1] & 0xff);
-	return ix;
+    row = (u >> 7) & 0x1ff;
+    if (cur_uni16->u2ebc[row] == NULL) {
+	return 0;
+    }
+    col = (u & 0x7f) * 2;
+    ix = ((cur_uni16->u2ebc[row][col] & 0xff) << 8) |
+	  (cur_uni16->u2ebc[row][col + 1] & 0xff);
+    return ix;
 }
 
 /*

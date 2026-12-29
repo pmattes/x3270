@@ -132,6 +132,7 @@ typedef unsigned long ks_t;
 
 /* Error type for popup_an_xerror(). */
 typedef enum {
+    ET_OTHER,
     ET_CONNECT,
-    ET_OTHER
+    ET_COUNT
 } pae_t;

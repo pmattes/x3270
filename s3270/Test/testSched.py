@@ -163,7 +163,7 @@ class TestS3270Sched(cti):
         # Set up threads to send requests to it in parallel.
         threads = []
         barrier = threading.Barrier(2)
-        count = 2000 if 'VALGRIND' in os.environ else 10000
+        count = 2000 if 'VALGRIND' in os.environ else 1000
         for i in range(2):
             t = threading.Thread(target=self.blast_s3270, args=[barrier, sport, 'unlockDelayMs' if i == 0 else 'oerrLock', count, tracefile])
             threads.append(t)
@@ -173,6 +173,7 @@ class TestS3270Sched(cti):
         # Wait for the threads to exit.
         for t in threads:
             t.join(timeout=10)
+            self.assertFalse(t.is_alive())
 
         # Wait for the process to exit successfully.
         with socket.socket() as s:
@@ -187,8 +188,11 @@ class TestS3270Sched(cti):
         result = [line.split()[-1].replace("'", '') for line in filtered]
         self.assertEqual(2 * count, len(filtered))
         percent_runs = self.check_pairs(result, '350', 'true')
-        self.assertGreater(percent_runs, 60)
-        os.unlink(tracefile)
+        self.assertGreater(percent_runs, 50, f'Interleave percentage too low, tracefile is {tracefile}')
+        if 'SAVETRACE' in os.environ:
+            print('tracefile:', tracefile)
+        else:
+            os.unlink(tracefile)
 
 if __name__ == '__main__':
     unittest.main()

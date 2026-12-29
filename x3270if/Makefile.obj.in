@@ -28,7 +28,7 @@
 
 CC = @CC@
 
-all: x3270if
+all: x3270if @mtrun@
 
 HOST = @host@
 include x3270if_files.mk
@@ -64,13 +64,17 @@ version.o: mkversion.py $(VOBJS) version.txt
 x3270if: $(OBJS1)
 	$(CC) -o $@ $(LDFLAGS) $(OBJS1) $(LIBS)
 
+mtrun.sh: mtrun.sh.tmpl
+	cp $< $@
+
 man:: x3270if.man
 	if [ ! -f $(notdir $^) ]; then cp $< $(notdir $^); fi
 
-install: x3270if
+install: x3270if @mtrun@
 	[ -d $(DESTDIR)$(BINDIR) ] || \
 		mkdir -p $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) x3270if $(DESTDIR)$(BINDIR)/x3270if
+	if [ -n "@mtrun@"]; then $(INSTALL_PROGRAM) @mtrun@ $(DESTDIR)$(BINDIR)/x3270if; fi
 
 install.man: man
 	[ -d $(DESTDIR)$(MANDIR)/man1 ] || \

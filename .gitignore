@@ -36,3 +36,4 @@ wversion.c
 __pycache__
 .vs
 .vscode/
+x3trc.*

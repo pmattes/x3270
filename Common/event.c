@@ -129,7 +129,7 @@ st_changed(enum st tx, bool mode)
 {
     struct st_callback *st;
 
-    vtrace("st_changed(%s,%s)\n", st_name[tx], mode? "true": "false");
+    vtrace(TC_INFRA, "st_changed(%s,%s)\n", st_name[tx], mode? "true": "false");
     FOREACH_LLIST(&st_callbacks[tx], st, st_callback_t *) {
 	(*st->func)(mode);
 #if defined(WIN32_HEAP_CHECK) /*[*/
@@ -147,7 +147,7 @@ change_cstate(enum cstate new_cstate, const char *why)
     if (old_cstate == new_cstate) {
 	return;
     }
-    vtrace("cstate [%s] -> [%s] (%s)\n", state_name[cstate],
+    vtrace(TC_INFRA, "cstate [%s] -> [%s] (%s)\n", state_name[cstate],
 	    state_name[new_cstate], why);
 
     cstate = new_cstate;

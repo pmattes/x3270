@@ -55,6 +55,7 @@
 #include "cookiefile.h"
 #include "crash.h"
 #include "ctlrc.h"
+#include "font.h"
 #include "ft.h"
 #include "host.h"
 #include "httpd-core.h"
@@ -513,6 +514,9 @@ run_infra(void)
 
     /* This transaction is complete. Free the memory. */
     txflush();
+
+    /* Check for trace file rollover. */
+    trace_rollover_check();
 }
 
 int
@@ -603,6 +607,7 @@ main(int argc, char *argv[])
     print_window_register();
     save_restore_register();
     screen_register();
+    font_register();
     scroll_register();
     select_register();
     status_register();
@@ -728,6 +733,9 @@ main(int argc, char *argv[])
 	}
 	no_minus(argv[1]);
 	no_minus(argv[2]);
+	if (strchr(argv[2], ':')) {
+	    usage(NULL);
+	}
 	cl_hostname = Asprintf("%s:%s", argv[1], argv[2]);
 	break;
     default:
@@ -773,14 +781,14 @@ main(int argc, char *argv[])
 
     /*
      * Fix up tracing.
-     * First, toggle it back on if it was set by the TOLR environment variable.
+     * First, toggle it back on if it was set by the X3270TOLR environment variable.
      * Second, augment the detail settings from the resource.
      */
     if (tracef != NULL) {
 	set_toggle_initial(TRACING, true);
     }
-    trace_detail_reset();
-    vcdtrace(TC_INFRA, "trace detail reset\n");
+    trace_category_reset();
+    vdtrace(TC_INFRA, "trace category reset\n");
 
     /*
      * Handle the deprecated 'charset' resource. It is an alias for
@@ -1247,14 +1255,14 @@ parse_set_clear(int *argcp, char **argv)
 void
 Error(const char *s)
 {
-    vtrace("Error: %s\n", s);
+    vtrace(TC_INFRA, "Error: %s\n", s);
     XtError(s);
 }
 
 void
 Warning(const char *s)
 {
-    vtrace("Warning: %s\n", s);
+    vtrace(TC_INFRA, "Warning: %s\n", s);
     XtWarning(s);
 }
 
@@ -1428,13 +1436,34 @@ register_xresources(xres_t *res, unsigned num_xres)
     valkeep((void *)res);
 }
 
-/***
- * @brief Test for 'defer' support.
+/*
+ * x3270 versions of the Work functions.
  *
- * @returns false, please use AddTimeOut(0).
+ * This should map nicely onto Xt WorkProcs, but I can't figure out how to integrate them
+ * into the main loop without stalling, since XtAppProcessEvent() does not return when it
+ * runs a WorkProc. So instead this becomes a short, but real, timeout.
  */
-bool
-product_has_defer(void)
+
+/**
+ * @brief Add a work proc.
+ *
+ * @param[in] fn	Function to call
+ *
+ * @returns Idendifier for RemoveWork()
+ */
+ioid_t
+AddWork(tofn_t fn)
 {
-    return false;
+    return AddTimeOut(1, fn);
+}
+
+/**
+ * @brief Remove a work proc.
+ *
+ * @param[in]	Identifier from AddWork()
+ */
+void
+RemoveWork(ioid_t id)
+{
+    RemoveTimeOut(id);
 }

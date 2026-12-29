@@ -1,4 +1,4 @@
-dnl Copyright (c) 2000-2025 Paul Mattes.
+dnl Copyright (c) 2000-2026 Paul Mattes.
 dnl All rights reserved.
 dnl
 dnl Redistribution and use in source and binary forms, with or without
@@ -46,6 +46,7 @@ darwin*)	CCOPTIONS="$CCOPTIONS -no-cpp-precomp -Wno-deprecated-declarations"
                 a*) if test -d /opt/homebrew/opt; then HOMEBREW=/opt/homebrew/opt; fi ;;
                 x*) if test -d /usr/local/opt; then HOMEBREW=/usr/local/opt; fi ;;
                 esac
+		mtrun=mtrun.sh
 		;;
 linux*)		CPPFLAGS="$CPPFLAGS -D_POSIX_SOURCE"
 		;;
@@ -56,6 +57,7 @@ then	# Add common gcc options, plus flags for dependency generation.
 fi
 AC_SUBST(host)
 AC_SUBST(CCOPTIONS)
+AC_SUBST(mtrun)
 
 dnl Check for libraries.
 dnl Note that the order here is important.  The last libraries should appear

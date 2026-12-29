@@ -949,7 +949,7 @@ fprint_screen_done(fps_t *ofps)
 	    break;
 #if defined(_WIN32) /*[*/
 	case P_GDI:
-	    vtrace("Printing to GDI printer\n");
+	    vtrace(TC_INFRA, "Printing to GDI printer\n");
 	    if (gdi_print_finish(fps->file, fps->caption) < 0) {
 		rv = FPS_STATUS_ERROR;
 	    }

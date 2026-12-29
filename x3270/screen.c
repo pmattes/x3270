@@ -69,6 +69,7 @@
 #include "display8.h"
 #include "display_charsets.h"
 #include "display_charsets_dbcs.h"
+#include "font_private.h"
 #include "host.h"
 #include "keymap.h"
 #include "kybd.h"
@@ -101,6 +102,7 @@
 #include "xmenubar.h"
 #include "xsave.h"
 #include "xscreen.h"
+#include "xscreen_private.h"
 #include "xscroll.h"
 #include "xstatus.h"
 #include "xpopups.h"
@@ -114,15 +116,6 @@
 #include "wait.bm"
 
 #define SCROLLBAR_WIDTH	15
-
-#define NO_BANG(s)	(((s)[0] == '!')? (s)+1: (s))
-
-#if !defined(NBBY) /*[*/
-#define NBBY 8
-#endif /*]*/
-#define BPW	(NBBY * sizeof(unsigned long))
-
-#define MAX_FONTS	50000
 
 #define SELECTED(baddr)		(selected[(baddr)/8] & (1 << ((baddr)%8)))
 #define SET_SELECT(baddr)	(selected[(baddr)/8] |= (1 << ((baddr)%8)))
@@ -145,7 +138,6 @@
 Dimension       main_width;		/* desired toplevel width */
 bool            scrollbar_changed = false;
 bool            model_changed = false;
-bool		efont_changed = false;
 bool		oversize_changed = false;
 bool		scheme_changed = false;
 bool		scale_changed = false;
@@ -153,20 +145,6 @@ Pixel           keypadbg_pixel;
 bool            flipped = false;
 Pixmap          x3270_icon;
 bool		shifted = false;
-struct font_list *font_list = (struct font_list *) NULL;
-int             font_count = 0;
-int             resource_font_count = 0;
-struct font_family *font_families = (struct font_family *) NULL;
-int             font_family_count = 0;
-char	       *efontname;
-char           *efont_charset;
-char           *efont_charset_dbcs;
-bool		efont_matches = true;
-unsigned long	efont_scale_size = 0UL;
-bool		efont_is_scalable = false;
-bool		efont_has_variants = false;
-char	       *full_efontname;
-char	       *full_efontname_dbcs;
 bool		visible_control = false;
 unsigned	fixed_width, fixed_height;
 bool		user_resize_allowed = true;
@@ -174,21 +152,8 @@ int		hhalo, vhalo;
 bool     	maximized = false;
 bool     	iconic = false;
 bool		fullscreen = false;
-
-#define gray_width 2
-#define gray_height 2
-static char gray_bits[] = { 0x01, 0x02 };
-
-/* Statics */
-static struct {
-    unsigned dpi;	/* display DPI */
-    unsigned percent;	/* scale percent */
-    bool clamped;	/* true if dpi/scale clamped to min/max */
-    const char *via;	/* how scale was learned */
-    char *efontname;	/* emulator fontname */
-    Dimension font_height; /* target font height */
-    bool switching;	/* true if switch in progress (force efontname to be used) */
-} scale = {
+bool		allow_resize;
+struct scale scale = {
     DEFAULT_DPI,
     DEFAULT_SCALE,
     false,
@@ -197,8 +162,13 @@ static struct {
     DEFAULT_FONT_HEIGHT,
     false
 };
+
+#define gray_width 2
+#define gray_height 2
+static char gray_bits[] = { 0x01, 0x02 };
+
+/* Statics */
 static unsigned char  *selected;	/* selection bitmap */
-static bool	allow_resize;
 static Dimension main_height;		/* desired toplevel width */
 static struct sp *temp_image;		/* temporary for X display */
 static Pixel	colorbg_pixel;
@@ -239,7 +209,7 @@ static XtTranslations screen_t00 = NULL;
 static XtTranslations screen_t0 = NULL;
 static XtTranslations container_t00 = NULL;
 static XtTranslations container_t0 = NULL;
-static XChar2b *rt_buf = (XChar2b *) NULL;
+static XChar2b *rt_buf = (XChar2b *)NULL;
 static char    *color_name[16] = {
     NULL, NULL, NULL, NULL,
     NULL, NULL, NULL, NULL,
@@ -262,20 +232,7 @@ static Pixmap   wait_icon;
 static Pixmap   inv_wait_icon;
 static bool     icon_inverted = false;
 static Widget	icon_shell;
-
-static struct font_list *font_last = (struct font_list *) NULL;
-
-static struct {
-    Font font;
-    XFontStruct *font_struct;
-    bool unicode;
-    int char_height;
-    int char_width;
-    int ascent;
-    int descent;
-    int xtra_width;
-    int d16_ix;
-} dbcs_font;
+static dbcs_font_t dbcs_font;
 static void xim_init(void);
 XIM im;
 XIC ic;
@@ -290,8 +247,6 @@ static XIMStyle style;
 char ic_focus;
 static void send_spot_loc(void);
 
-static const char *resize_font_for_scale(void);
-
 static unsigned char blank_map[32];
 #define BKM_SET(n)	blank_map[(n)/8] |= 1 << ((n)%8)
 #define BKM_ISSET(n)	((blank_map[(n)/8] & (1 << ((n)%8))) != 0)
@@ -299,8 +254,8 @@ static unsigned char blank_map[32];
 enum fallback_color { FB_WHITE, FB_BLACK };
 static enum fallback_color ibm_fb = FB_WHITE;
 
-static char *default_display_charset = "3270cg-1a,3270cg-1,iso10646-1,iso8859-1";
 static char *required_display_charsets;
+static char *default_display_charset = "3270cg-1a,3270cg-1,iso10646-1,iso8859-1";
 
 static int crosshair_fg = HOST_COLOR_PURPLE;
 
@@ -313,80 +268,25 @@ static int crosshair_fg = HOST_COLOR_PURPLE;
 
 static bool keypad_was_up = false;
 
-/*
- * The screen state structure.  This structure is swapped whenever we switch
- * between normal and active-iconic states.
- */
-#define NGCS	16
-struct sstate {
-    Widget          widget;	/* the widget */
-    Window          window;	/* the window */
-    struct sp       *image;	/* what's on the X display */
-    int             cursor_daddr;	/* displayed cursor address */
-    bool	    xh_alt;	/* crosshair was drawn in alt area */
-    bool            exposed_yet;	/* have we been exposed yet? */
-    bool            overstrike;	/* are we overstriking? */
-    Dimension       screen_width;	/* screen dimensions in pixels */
-    Dimension       screen_height;
-    GC              gc[NGCS * 2],	/* standard, inverted GCs */
-		    selgc[NGCS],	/* color selected text GCs */
-		    mcgc,		/* monochrome block cursor GC */
-		    ucgc,		/* unique-cursor-color cursor GC */
-		    invucgc,	/* inverse ucgc */
-		    clrselgc;	/* selected clearing GC */
-    int             char_height;
-    int             char_width;
-    Font		fid;
-    XFontStruct   *font;
-    int		   ascent;
-    int		   descent;
-    int		   xtra_width;
-    bool           standard_font;
-    bool	   extended_3270font;
-    bool	   full_apl_font;
-    bool           font_8bit;
-    bool	   font_16bit;
-    bool	   funky_font;
-    bool           obscured;
-    bool           copied;
-    bool	   unicode_font;
-    int		   d8_ix;
-    unsigned long  odd_width[256 / BPW];
-    unsigned long  odd_lbearing[256 / BPW];
-    XChar2b       *hx_text;
-    int            nhx_text;
-};
-static struct sstate nss;
+struct sstate nss;
 static struct sstate iss;
-static struct sstate *ss = &nss;
+struct sstate *ss = &nss;
+
 static char *pending_title;
-
-#define	INIT_ODD(odd)	memset(odd, '\0', sizeof(odd))
-#define SET_ODD(odd, n)	(odd)[(n) / BPW] |= 1 << ((n) % BPW)
-#define IS_ODD(odd, n)	((odd)[(n) / BPW] & 1 << ((n) % BPW))
-
-#define DEFAULT_CHAR(f) (((f)->default_char >= (f)->min_char_or_byte2 && \
-			  (f)->default_char <= (f)->max_char_or_byte2)? \
-			    (f)->default_char: 32)
-#define WHICH_CHAR(f, n) (((n) < (f)->min_char_or_byte2 || \
-			   (n) > (f)->max_char_or_byte2)? \
-			    DEFAULT_CHAR(f) : (n))
-#define PER_CHAR(f, n)	((f)->per_char[WHICH_CHAR(f, n) - (f)->min_char_or_byte2])
 
 /* Globals based on nss, used mostly by status and select routines. */
 Widget         *screen = &nss.widget;
 Window         *screen_window = &nss.window;
-int            *char_width = &nss.char_width;
-int            *char_height = &nss.char_height;
-int            *ascent = &nss.ascent;
-int            *descent = &nss.descent;
+int            *char_width = &nss.dims.width;
+int            *char_height = &nss.dims.height;
+int            *ascent = &nss.dims.ascent;
+int            *descent = &nss.dims.descent;
 bool           *standard_font = &nss.standard_font;
-bool           *font_8bit = &nss.font_8bit;
 bool           *font_16bit = &nss.font_16bit;
 bool           *extended_3270font = &nss.extended_3270font;
 bool           *full_apl_font = &nss.full_apl_font;
 bool           *funky_font = &nss.funky_font;
-int            *xtra_width = &nss.xtra_width;
+bool           *has_xtra_width = &nss.dims.has_xtra_width;
 Font           *fid = &nss.fid;
 Dimension      *screen_height = &nss.screen_height;
 
@@ -394,22 +294,6 @@ Dimension      *screen_height = &nss.screen_height;
 enum mcursor_state { LOCKED, NORMAL, WAIT };
 static enum mcursor_state mcursor_state = LOCKED;
 static enum mcursor_state icon_cstate = NORMAL;
-
-/* Dumb font cache. */
-typedef char split_t[XLFD_NUM_FIELDS][256];
-typedef struct dfc {
-    struct dfc *next;
-    char *name;
-    char *weight;
-    int points;
-    char *spacing;
-    char *charset;
-    bool good;
-    int split_count;
-    split_t split;
-} dfc_t;
-static dfc_t *dfc = NULL, *dfc_last = NULL;
-static bool have_3270_fonts;
 
 static void aicon_init(void);
 static void aicon_reinit(unsigned cmask);
@@ -430,36 +314,25 @@ static bool cursor_off(const char *why, bool including_lower_crosshair, bool *xw
 static void draw_aicon_label(void);
 static void set_mcursor(void);
 static void scrollbar_init(bool is_reset);
-static void init_fonts_from_resources(char *charset_name);
 static void allocate_pixels(void);
 static int fl_baddr(int baddr);
 static GC get_gc(struct sstate *s, int color);
 static GC get_selgc(struct sstate *s, int color);
 static void default_color_scheme(void);
 static bool xfer_color_scheme(char *cs, bool do_popup);
-static void set_font_globals(XFontStruct *f, const char *ef, const char *fef, Font ff, bool is_dbcs);
 static void screen_connect(bool ignored);
 static void cancel_blink(void);
 static void render_blanks(int baddr, int height, struct sp *buffer);
 static void resync_text(int baddr, int len, struct sp *buffer);
 static void screen_reinit(unsigned cmask);
-static void aicon_font_init(void);
 static void aicon_size(Dimension *iw, Dimension *ih);
 static void invert_icon(bool inverted);
-static char *lff_single(const char *name, const char *reqd_display_charset, bool is_dbcs);
-static const char *find_partial_efont(const char *selector, const char *reqd_display_charset);
-static char *load_fixed_font(const char *names, const char *reqd_charsets);
 static void lock_icon(enum mcursor_state state);
 static char *expand_cslist(const char *s);
 static void hollow_cursor(int baddr);
-static void xlate_dbcs(unsigned char, unsigned char, XChar2b *);
-static void xlate_dbcs_unicode(ucs4_t, XChar2b *);
-static void dfc_init(void);
-static const char *dfc_search_family(const char *charset, dfc_t **dfc, void **cookie);
-static void check_scalable_and_variants(const char *font_name, bool *scalable, bool *variants);
-static char *find_variant(const char *font_name, bool bigger);
+static void xlate_dbcs(dbcs_font_t *dfd, unsigned char, unsigned char, XChar2b *);
+static void xlate_dbcs_unicode(dbcs_font_t *dfd, ucs4_t, XChar2b *);
 
-static action_t SetFont_action;
 static action_t Title_action;
 static action_t WindowState_action;
 
@@ -467,39 +340,6 @@ static XChar2b apl_to_udisplay(int d8_ix, unsigned char c);
 static XChar2b apl_to_ldisplay(unsigned char c);
 
 static void scale_init(void);
-
-/* Resize font description. */
-struct rsfont_desc {
-    char *name;
-    int width;
-    int height;
-    int descent;
-    int pixelsize;
-    int total_width;	/* transient */
-    int total_height;	/* transient */
-    int area;		/* transient */
-};
-
-/* Resize font list. */
-struct rsfont {
-    struct rsfont *next;
-    struct rsfont_desc desc;
-};
-
-/* Resource-defined resize fonts. */
-static struct rsfont *resource_rsfonts;
-
-/* Dynamic resize font cache. */
-typedef struct drc {
-    struct drc *next;
-    char *key;		/* first 7 properties */
-    bool scalable;	/* true if font is scalable */
-    union {
-	struct rsfont_desc **rsfont_descs; /* Array of rsfont_desc, if scalable */
-	struct rsfont *rsfonts; /* Linked list of struct rsfont, if not scalable */
-    } u;
-} drc_t;
-static struct drc *drc;
 
 #define BASE_MASK		0x0f	/* mask for 16 actual colors */
 #define INVERT_MASK		0x10	/* toggle for inverted colors */
@@ -516,10 +356,6 @@ static struct drc *drc;
 /* Convert a host color (0 or 0xfx) to a sp color. */
 #define HCOLOR_TO_SPCOLOR(c)	((c)? (GC_NONDEFAULT | ((c) & COLOR_MASK)): 0)
 
-/* Smallest and largest font sizes searched for scalable fonts. */
-#define F_MIN	2
-#define F_MAX	100
-
 static struct {
     bool ticking;
     Dimension width, height;
@@ -531,8 +367,6 @@ static struct {
 } cn;
 static Position main_x = 0, main_y = 0;
 static void do_resize(void);
-
-static int split_name(const char *name, split_t res);
 
 /*
  * Rescale a dimension according to the DPI settings.
@@ -633,7 +467,7 @@ static void
 clear_fixed(void)
 {
     if (!(maximized | fullscreen) && user_resize_allowed && (fixed_width || fixed_height)) {
-	vctrace(TC_UI, "clearing fixed_width and fixed_height\n");
+	vtrace(TC_UI, "clearing fixed_width and fixed_height\n");
 	fixed_width = 0;
 	fixed_height = 0;
     }
@@ -641,11 +475,13 @@ clear_fixed(void)
 
 /**
  * @brief Implement the selected scale.
+ *
+ * @param[in] force	True if rescaling at runtime
  */
 static void
 do_scale(bool force)
 {
-    vctrace(TC_UI, "do_scale(%s): scale %d%% dpi %d via %s%s\n",
+    vtrace(TC_UI, "do_scale(%s): scale %d%% dpi %d via %s%s\n",
 	    force? "force": "no force",
 	    scale.percent, scale.dpi, scale.via,
 	    scale.clamped? ", clamped": "");
@@ -670,15 +506,15 @@ do_scale(bool force)
 	/* Remember the scaled font. */
 	Replace(scale.efontname, scaled_efont? NewString(scaled_efont): NewString(scaled.efont));
 
-	vctrace(TC_UI, "do_scale: scale_fonts(%u) -> efontname %s\ndo_scale: resources:\n", scale.percent, scale.efontname);
+	vtrace(TC_UI, "do_scale: scale_fonts(%u) -> efontname %s\ndo_scale: resources:\n", scale.percent, scale.efontname);
 	const char *nl;
 	const char *resp = scaled.resources;
 	while ((nl = strchr(resp, '\n')) != NULL) {
-	    vctrace(TC_UI, " %.*s", (int)(nl - resp + 1), resp);
+	    vtrace(TC_UI, " %.*s", (int)(nl - resp + 1), resp);
 	    resp = nl + 1;
 	}
 	if (*resp) {
-	    vctrace(TC_UI, " %s\n", resp);
+	    vtrace(TC_UI, " %s\n", resp);
 	}
 
 	scale_free(&scaled);
@@ -893,11 +729,15 @@ efont_dump(void)
     vb_init(&r);
     vb_appendf(&r, "sbcs font %s\n", full_efontname);
     vb_appendf(&r, "sbcs type %s encoding %s width %d height %d",
-	    *standard_font? "standard-X11": "3270cg", efont_charset, nss.char_width, nss.char_height);
+	    *standard_font? "standard-X11": "3270cg", efont_charset, nss.dims.base_width, nss.dims.base_height);
     if (dbcs) {
-	vb_appendf(&r, "\ndbcs font %s\n", full_efontname_dbcs);
-	vb_appendf(&r, "dbcs type standard-X11 encoding %s width %d height %d",
-		efont_charset_dbcs, dbcs_font.char_width, dbcs_font.char_height);
+	if (nss.dfd != NULL) {
+	    vb_appendf(&r, "\ndbcs font %s\n", full_efontname_dbcs);
+	    vb_appendf(&r, "dbcs type standard-X11 encoding %s width %d height %d",
+		    efont_charset_dbcs, dbcs_font.dims.base_width, dbcs_font.dims.base_height);
+	} else {
+	    vb_appendf(&r, "\ndbcs font -\ndbcs type greeked");
+	}
     }
     return txdFree(vb_consume(&r));
 }
@@ -918,93 +758,6 @@ static const char *
 scale_dump(void)
 {
     return txAsprintf("scale %d%% dpi %d via %s clamped %s", scale.percent, scale.dpi, scale.via, TrueFalse(scale.clamped));
-}
-
-/**
- * @brief qsort comparison function for unsigned integers.
- *
- * @param[in] a		First value
- * @param[in] b		Second value
- *
- * @returns -1 if a < b, 0 if a == b, >0 if a > b
- */
-static int
-ucmp(const void *a, const void *b)
-{
-    unsigned ua = *(unsigned *)a;
-    unsigned ub = *(unsigned *)b;
-    return (int)ua - (int)ub;
-}
-
-/**
- * @brief Initialize the readable font size database.
- */
-static void
-init_readable(void)
-{
-    const char **names = scaled_font_names();
-    for (int n = 0; names[n] != NULL; n++) {
-	const char *name = names[n];
-        const char *xxx = strstr(name, HEIGHT_PLACEHOLDER);
-	bool scalable = false;
-
-	if (xxx == NULL) {
-	    vctrace(TC_UI, "init_readable: %s has no %s\n", name, HEIGHT_PLACEHOLDER);
-	    continue;
-	}
-	const char *scalable_name = txAsprintf("%.*s0%s", (int)(xxx - name), name, xxx + strlen(HEIGHT_PLACEHOLDER));
-	int count;
-	char **matches = XListFonts(display, scalable_name, 1, &count);
-	if (matches != NULL) {
-	    XFreeFontNames(matches);
-	    scalable = true;
-	}
-	const char *any_name = txAsprintf("%.*s*%s", (int)(xxx - name), name, xxx + strlen(HEIGHT_PLACEHOLDER));
-	matches = XListFonts(display, any_name, MAX_FONTS, &count);
-	if (matches == NULL) {
-	    vctrace(TC_UI, "init_readable: %s does not exist\n", name);
-	    continue;
-	}
-
-	/* Walk the list. */
-	unsigned *sizes = NULL;
-	unsigned sizes_count = 0;
-	sizes = (unsigned *)XtMalloc(count);
-	int last_pixelsize = -1;
-	for (int i = 0; i < count; i++) {
-	    split_t res;
-	    split_name(matches[i], res);
-	    unsigned pixelsize = atoi(res[XLFD_PIXELSIZE]);
-
-	    if (pixelsize > 0 && (int)pixelsize != last_pixelsize) {
-		bool unique = true;
-		for (unsigned j = 0; j < sizes_count; j++) {
-		    if (sizes[j] == pixelsize) {
-			unique = false;
-			break;
-		    }
-		}
-		if (unique) {
-		    sizes = (unsigned *)XtRealloc((XtPointer)sizes, sizeof(unsigned) * ++sizes_count);
-		    sizes[sizes_count - 1] = pixelsize;
-		    last_pixelsize = pixelsize;
-		}
-	    }
-	}
-
-	/* Sort. */
-	qsort(sizes, sizes_count, sizeof(unsigned), ucmp);
-
-	XFreeFontNames(matches);
-	vctrace(TC_UI, "init_readable: %s%s", name, scalable? " scalable": "");
-	if (sizes_count > 0) {
-	    for (unsigned i = 0; i < sizes_count; i++) {
-		vctrace(TC_UI, " %u", sizes[i]);
-	    }
-	    scale_set_sizes(n, sizes, sizes_count);
-	}
-	vctrace(TC_UI, "\n");
-    }
 }
 
 /*
@@ -1134,115 +887,14 @@ screen_reinit(unsigned cmask)
 						 maxROWS*maxCOLS));
 
 	/* render_text buffers */
-	Replace(rt_buf,
-	    (XChar2b *)XtMalloc(maxCOLS * sizeof(XChar2b)));
+	Replace(rt_buf, (XChar2b *)XtMalloc(maxCOLS * sizeof(XChar2b)));
     } else {
-	memset((char *) nss.image, 0,
-		      sizeof(struct sp) * maxROWS * maxCOLS);
+	memset((char *)nss.image, 0, sizeof(struct sp) * maxROWS * maxCOLS);
     }
 
     /* Compute SBCS/DBCS size differences. */
-    if ((cmask & FONT_CHANGE) && dbcs) {
-	int wdiff, adiff, ddiff;
-	char *xs;
-	int xx;
-
-#if defined(_ST) /*[*/
-	printf("nss ascent %d descent %d\n"
-	       "dbcs ascent %d descent %d\n",
-	       nss.ascent, nss.descent,
-	       dbcs_font.ascent, dbcs_font.descent);
-#endif /*]*/
-
-	/* Compute width difference. */
-	wdiff = (2 * nss.char_width) - dbcs_font.char_width;
-	if (wdiff > 0) {
-	    /* SBCS font is too wide */
-	    dbcs_font.xtra_width = wdiff;
-#if defined(_ST) /*[*/
-	    printf("SBCS wider %d\n", wdiff);
-#endif /*]*/
-	} else if (wdiff < 0) {
-	    /* SBCS font is too narrow */
-	    if (wdiff % 2) {
-		nss.xtra_width = (-wdiff)/2 + 1;
-		dbcs_font.xtra_width = 1;
-#if defined(_ST) /*[*/
-		printf("SBCS odd\n");
-#endif /*]*/
-	    } else {
-		nss.xtra_width = (-wdiff)/2;
-	    }
-#if defined(_ST) /*[*/
-	    printf("DBCS wider %d\n", -wdiff);
-#endif /*]*/
-	} else {
-	    dbcs_font.xtra_width = nss.xtra_width = 0;
-#if defined(_ST) /*[*/
-	    printf("Width matches.\n");
-#endif /*]*/
-	}
-	/* Add some extra on top of that. */
-	if ((xs = getenv("X3270_XWIDTH")) != NULL) {
-	    xx = atoi(xs);
-	    if (xx && xx < 10) {
-		nss.xtra_width += xx;
-		dbcs_font.xtra_width += 2*xx;
-	    }
-	}
-	nss.char_width += nss.xtra_width;
-	dbcs_font.char_width += dbcs_font.xtra_width;
-
-	/*
-	 * Compute height difference, doing ascent and descent
-	 * separately.
-	 */
-	adiff = nss.ascent - dbcs_font.ascent;
-	if (adiff > 0) {
-#if defined(_ST) /*[*/
-	    printf("SBCS higher by %d\n", adiff);
-#endif /*]*/
-	    dbcs_font.ascent += adiff;
-	    dbcs_font.char_height += adiff;
-	} else if (adiff < 0) {
-#if defined(_ST) /*[*/
-	    printf("DBCS higher by %d\n", -adiff);
-#endif /*]*/
-	    nss.ascent += -adiff;
-	    nss.char_height += -adiff;
-	} else {
-#if defined(_ST) /*[*/
-	    printf("Ascent matches\n");
-#endif /*]*/
-	}
-	ddiff = nss.descent - dbcs_font.descent;
-	if (ddiff > 0) {
-#if defined(_ST) /*[*/
-	    printf("SBCS lower by %d\n", ddiff);
-#endif /*]*/
-	    dbcs_font.descent += ddiff;
-	    dbcs_font.char_height += ddiff;
-	} else if (ddiff < 0) {
-#if defined(_ST) /*[*/
-	    printf("DBCS lower by %d\n", -ddiff);
-#endif /*]*/
-	    nss.descent += -ddiff;
-	    nss.char_height += -ddiff;
-	} else {
-#if defined(_ST) /*[*/
-	    printf("Descent matches\n");
-#endif /*]*/
-	}
-	
-	/* Add a constant to the height. */
-	if ((xs = getenv("X3270_XHEIGHT")) != NULL) {
-	    xx = atoi(xs);
-	    if (xx && xx < 10) {
-		dbcs_font.descent += xx;
-		nss.descent += xx;
-		nss.char_height += xx;
-	    }
-	}
+    if (cmask & FONT_CHANGE) {
+	font_match_sizes(&nss);
     }
 
     /* Set up a container for the menubar, screen and keypad */
@@ -1261,9 +913,9 @@ screen_reinit(unsigned cmask)
 	    Dimension w, h;
 
 	    /* Compute the horizontal halo. */
-	    w = SCREEN_WIDTH(ss->char_width, 0)+2 + scrollbar_width;
+	    w = SCREEN_WIDTH(ss->dims.width, 0)+2 + scrollbar_width;
 	    if (w > fixed_width) {
-		vctrace(TC_UI, "Screen is too wide for fixed width, will clip\n");
+		vtrace(TC_UI, "Screen is too wide for fixed width, will clip\n");
 		hhalo = HHALO;
 		h_clip = true;
 	    } else {
@@ -1273,7 +925,7 @@ screen_reinit(unsigned cmask)
 
 	    /* Compute the vertical halo. */
 	    h = menubar_qheight(fixed_width) +
-		SCREEN_HEIGHT(ss->char_height, ss->descent, 0)+2;
+		SCREEN_HEIGHT(ss->dims.height, ss->dims.descent, 0)+2;
 	    if (kp_placement == kp_integral && xappres.keypad_on) {
 		/*
 		 * If the integral keypad is on, the fixed height includes it.
@@ -1281,7 +933,7 @@ screen_reinit(unsigned cmask)
 		h += keypad_qheight();
 	    }
 	    if (h > fixed_height) {
-		vctrace(TC_UI, "Screen is too tall for fixed height, will clip\n");
+		vtrace(TC_UI, "Screen is too tall for fixed height, will clip\n");
 		vhalo = VHALO;
 	    } else {
 		/*
@@ -1297,18 +949,18 @@ screen_reinit(unsigned cmask)
 	}
 
 	/* Increase the horizontal halo to hold the integral keypad. */
-	sw = SCREEN_WIDTH(ss->char_width, hhalo)+2 + scrollbar_width;
+	sw = SCREEN_WIDTH(ss->dims.width, hhalo)+2 + scrollbar_width;
 	if (!h_clip &&
 		(!fixed_width || (min_keypad_width() < fixed_width)) &&
 		user_resize_allowed &&
 		kp_placement == kp_integral &&
 		xappres.keypad_on &&
 		min_keypad_width() > sw) {
-	    hhalo = (min_keypad_width() - (SCREEN_WIDTH(ss->char_width, 0)+2 + scrollbar_width)) / 2;
+	    hhalo = (min_keypad_width() - (SCREEN_WIDTH(ss->dims.width, 0)+2 + scrollbar_width)) / 2;
 	}
 
-	nss.screen_width = SCREEN_WIDTH(ss->char_width, hhalo);
-	nss.screen_height = SCREEN_HEIGHT(ss->char_height, ss->descent, vhalo);
+	nss.screen_width = SCREEN_WIDTH(ss->dims.width, hhalo);
+	nss.screen_height = SCREEN_HEIGHT(ss->dims.height, ss->dims.descent, vhalo);
     }
 
     if (fixed_width) {
@@ -1451,7 +1103,7 @@ set_toplevel_sizes(const char *why)
     th = container_height;
     if (fixed_width) {
 	if (!(maximized | fullscreen)) {
-	    vctrace(TC_UI, "set_toplevel_sizes(%s), fixed: %dx%d\n", why, fixed_width, fixed_height);
+	    vtrace(TC_UI, "set_toplevel_sizes(%s), fixed: %dx%d\n", why, fixed_width, fixed_height);
 	    redo_toplevel_size(fixed_width, fixed_height);
 	    if (!user_resize_allowed) {
 		XtVaSetValues(toplevel,
@@ -1472,7 +1124,7 @@ set_toplevel_sizes(const char *why)
 	main_height = fixed_height;
     } else {
 	if (!(maximized | fullscreen)) {
-	    vctrace(TC_UI, "set_toplevel_sizes(%s), not fixed: container %hux%hu\n",
+	    vtrace(TC_UI, "set_toplevel_sizes(%s), not fixed: container %hux%hu\n",
 		    why, tw, th);
 	    redo_toplevel_size(tw, th);
 	    if (!allow_resize) {
@@ -1507,7 +1159,7 @@ set_toplevel_sizes(const char *why)
 static void
 inflate_screen(void)
 {
-    vctrace(TC_UI, "inflate_screen: nss.screen %dx%d container %dx%d\n",
+    vtrace(TC_UI, "inflate_screen: nss.screen %dx%d container %dx%d\n",
 	    nss.screen_width,
 	    nss.screen_height,
 	    container_width,
@@ -1863,9 +1515,9 @@ draw_oia_line(void)
     XDrawLine(display, ss->window,
 	    get_gc(ss, GC_NONDEFAULT | DEFAULT_PIXEL),
 	    0,
-	    nss.screen_height - nss.char_height - 3,
+	    nss.screen_height - nss.dims.height - 3,
 	    ssCOL_TO_X(maxCOLS)+hhalo,
-	    nss.screen_height - nss.char_height - 3);
+	    nss.screen_height - nss.dims.height - 3);
 }
 
 /*
@@ -1879,17 +1531,17 @@ crosshair_margin(bool draw, const char *why)
     int hhalo_chars = 0, vhalo_chars = 0;
 
 #ifdef CROSSHAIR_DEBUG /*[*/
-    vctrace(TC_UI, "crosshair_margin(%s, %s) cursor=%d", why,
+    vdtrace(TC_UI, "crosshair_margin(%s, %s) cursor=%d", why,
 	    draw? "draw": "undraw",
 	    draw? cursor_addr: ss->cursor_daddr);
 #endif /*]*/
 
     /* Compute the number of halo characters. */
     if (hhalo > HHALO) {
-	hhalo_chars = (hhalo + (ss->char_width - 1)) / ss->char_width;
+	hhalo_chars = (hhalo + (ss->dims.width - 1)) / ss->dims.width;
     }
     if (vhalo > VHALO) {
-	vhalo_chars = (vhalo + (ss->char_height - 1)) / ss->char_height;
+	vhalo_chars = (vhalo + (ss->dims.height - 1)) / ss->dims.height;
     }
 
     if (draw) {
@@ -1990,7 +1642,7 @@ crosshair_margin(bool draw, const char *why)
 	}
 
 #ifdef CROSSHAIR_DEBUG /*[*/
-	vctrace(TC_UI, " -> %s\n", ss->xh_alt? "draw": "nop");
+	vdtrace(TC_UI, " -> %s\n", ss->xh_alt? "draw": "nop");
 #endif /*]*/
 	goto fix_status;
     }
@@ -2007,50 +1659,50 @@ crosshair_margin(bool draw, const char *why)
 	/* Vertical halo. */
 	XFillRectangle(display, ss->window, get_gc(ss, INVERT_COLOR(0)),
 		ssCOL_TO_X(column), /* x */
-		ssROW_TO_Y(-vhalo_chars) - ss->ascent, /* y */
-		ss->char_width + 1, /* width */
-		ss->char_height * vhalo_chars /* height */);
+		ssROW_TO_Y(-vhalo_chars) - ss->dims.ascent, /* y */
+		ss->dims.width + 1, /* width */
+		ss->dims.height * vhalo_chars /* height */);
 	XFillRectangle(display, ss->window, get_gc(ss, INVERT_COLOR(0)),
 		ssCOL_TO_X(column), /* x */
-		ssROW_TO_Y(maxROWS) - ss->ascent, /* y */
-		ss->char_width + 1, /* width */
-		ss->char_height * (2 * vhalo_chars) /* height */);
+		ssROW_TO_Y(maxROWS) - ss->dims.ascent, /* y */
+		ss->dims.width + 1, /* width */
+		ss->dims.height * (2 * vhalo_chars) /* height */);
     }
     if (hhalo_chars) {
 	/* Horizontal halo. */
 	XFillRectangle(display, ss->window, get_gc(ss, INVERT_COLOR(0)),
 		ssCOL_TO_X(-hhalo_chars),
-		ssROW_TO_Y(BA_TO_ROW(ss->cursor_daddr)) - ss->ascent,
-		(ss->char_width * hhalo_chars) + 1, ss->char_height);
+		ssROW_TO_Y(BA_TO_ROW(ss->cursor_daddr)) - ss->dims.ascent,
+		(ss->dims.width * hhalo_chars) + 1, ss->dims.height);
 	XFillRectangle(display, ss->window, get_gc(ss, INVERT_COLOR(0)),
 		ssCOL_TO_X(maxCOLS),
-		ssROW_TO_Y(BA_TO_ROW(ss->cursor_daddr)) - ss->ascent,
-		(ss->char_width * hhalo_chars) + 1, ss->char_height);
+		ssROW_TO_Y(BA_TO_ROW(ss->cursor_daddr)) - ss->dims.ascent,
+		(ss->dims.width * hhalo_chars) + 1, ss->dims.height);
     }
 
     if (!ss->xh_alt) {
 #ifdef CROSSHAIR_DEBUG /*[*/
-	vctrace(TC_UI, " -> nop\n");
+	vdtrace(TC_UI, " -> nop\n");
 #endif /*]*/
 	goto fix_status;
     }
 #ifdef CROSSHAIR_DEBUG /*[*/
-    vctrace(TC_UI, " -> erase\n");
+    vdtrace(TC_UI, " -> erase\n");
 #endif /*]*/
 
     /* To the right. */
     if (maxCOLS > defCOLS) {
 	XFillRectangle(display, ss->window, get_gc(ss, INVERT_COLOR(0)),
 		ssCOL_TO_X(defCOLS),
-		ssROW_TO_Y(BA_TO_ROW(ss->cursor_daddr)) - ss->ascent,
-		(ss->char_width * (maxCOLS - defCOLS)) + 1, ss->char_height);
+		ssROW_TO_Y(BA_TO_ROW(ss->cursor_daddr)) - ss->dims.ascent,
+		(ss->dims.width * (maxCOLS - defCOLS)) + 1, ss->dims.height);
     }
 
     /* Down the bottom. */
     if (maxROWS > defROWS) {
 	XFillRectangle(display, ss->window, get_gc(ss, INVERT_COLOR(0)),
-		ssCOL_TO_X(column), ssROW_TO_Y(defROWS) - ss->ascent,
-		ss->char_width + 1, ss->char_height * (maxROWS - defROWS));
+		ssCOL_TO_X(column), ssROW_TO_Y(defROWS) - ss->dims.ascent,
+		ss->dims.width + 1, ss->dims.height * (maxROWS - defROWS));
     }
     ss->xh_alt = false;
 
@@ -2343,15 +1995,11 @@ do_redraw(Widget w, XEvent *event, String *params _is_unused,
 	} else {
 	    keypad_first_up();
 	}
-	if (xappres.active_icon && iconic) {
-	    ss = &nss;
-	    iconic = false;
-	}
+	ss = &nss;
+	iconic = false;
     } else if (xappres.active_icon && w == iss.widget) {
-	if (xappres.active_icon && !iconic) {
-	    ss = &iss;
-	    iconic = true;
-	}
+	ss = &iss;
+	iconic = true;
     } else if (event) {
 	return;
     }
@@ -2382,7 +2030,7 @@ do_redraw(Widget w, XEvent *event, String *params _is_unused,
 	if (startcol >= maxCOLS) {
 	    goto no_draw;
 	}
-	ncols = (width / ss->char_width) + 2;
+	ncols = (width / ss->dims.width) + 2;
 	if (startcol + ncols > maxCOLS) {
 	    ncols = maxCOLS - startcol;
 	}
@@ -2433,42 +2081,6 @@ Redraw_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params)
     do_redraw(w, event, params, num_params);
 }
 
-/* Split a font name into parts. */
-static int
-split_name(const char *name, split_t res)
-{
-    int ns;
-    const char *dash;
-    const char *s;
-
-    memset(res, 0, sizeof(split_t));
-    ns = 0;
-    s = name;
-    while (ns < 14 && ((dash = strchr(s, '-')) != NULL)) {
-	int nc = dash - s;
-
-	if (nc >= 256) {
-	    nc = 255;
-	}
-	strncpy(res[ns], s, nc);
-	res[ns][nc] = '\0';
-	ns++;
-	s = dash + 1;
-    }
-    if (*s) {
-	size_t nc = strlen(s);
-
-	if (nc >= 256) {
-	    nc = 255;
-	}
-	strncpy(res[ns], s, 255);
-	res[ns][nc] = '\0';
-	ns++;
-    }
-
-    return ns;
-}
-
 static void
 query_window_state(void)
 {
@@ -2512,7 +2124,7 @@ query_window_state(void)
     }
     if (iconic != was_iconic)
     {
-	vctrace(TC_UI, "%s\n", iconic? "Iconified": "Not iconified");
+	vtrace(TC_UI, "%s\n", iconic? "Iconified": "Not iconified");
     }
 
     /* Get _NET_WM_STATE to see if we're maximized or fullscreen. */
@@ -2543,10 +2155,10 @@ query_window_state(void)
     }
     if (maximized != was_maximized || fullscreen != was_fullscreen) {
 	if (maximized != was_maximized) {
-	    vctrace(TC_UI, "%s\n", maximized? "Maximized": "Not maximized");
+	    vtrace(TC_UI, "%s\n", maximized? "Maximized": "Not maximized");
 	}
 	if (fullscreen != was_fullscreen) {
-	    vctrace(TC_UI, "%s\n", fullscreen? "Full-screen": "Not full-screen");
+	    vtrace(TC_UI, "%s\n", fullscreen? "Full-screen": "Not full-screen");
 	    st_changed(ST_FULLSCREEN, fullscreen);
 	}
 	menubar_snap_enable(!(maximized | fullscreen));
@@ -2600,129 +2212,6 @@ flash_screen(void)
     XFillRectangle(display, ss->window, bgc,
 	0, 0, ss->screen_width, ss->screen_height);
     XSync(display, 0);
-}
-
-/*
- * Make the emulator font bigger or smaller.
- */
-void
-StepEfont_xaction(Widget w, XEvent *event, String *params, Cardinal *num_params)
-{
-    bool bigger;
-    int current_area;
-    struct rsfont *r, *best_r = NULL;
-    int best_area = -1;
-
-    xaction_debug(StepEfont_xaction, event, params, num_params);
-    if (*num_params != 1) {
-	goto param_error;
-    }
-    if (!strcasecmp(params[0], KwBigger)) {
-	bigger = true;
-    } else if (!strcasecmp(params[0], KwSmaller)) {
-	bigger = false;
-    } else {
-	goto param_error;
-    }
-
-    if (!allow_resize) {
-	vctrace(TC_UI, AnStepEfont "(): resize not allowed\n");
-	return;
-    }
-    if (!screen_safe_to_reconfigure()) {
-	vctrace(TC_UI, AnStepEfont "(): not safe to reconfigure, suppressing\n");
-	return;
-    }
-
-    /*
-     * Check if this is possible at all.
-     * Note that if we are running a 3270 font, we assume we have a set of 3270
-     * resize fonts with at least one member in it.
-     */
-    if (nss.standard_font) {
-	if (!efont_scale_size) {
-	    vctrace(TC_UI, AnStepEfont ": font is not scalable\n");
-	    return;
-	}
-	if (!bigger && efont_scale_size <= 2UL) {
-	    vctrace(TC_UI, AnStepEfont ": scale limit reached\n");
-	    return;
-	}
-    }
-
-    if (dbcs || !nss.standard_font) {
-	/* Use the 3270 fonts. */
-	current_area = *char_width * *char_height;
-	for (r = resource_rsfonts; r != NULL; r = r->next) {
-	    int area = r->desc.width * r->desc.height;
-
-	    if ((bigger && area <= current_area) ||
-		(!bigger && area >= current_area)) {
-		continue;
-	    }
-
-	    if (best_area < 0 ||
-		    abs(area - current_area) < abs(best_area - current_area)) {
-		best_area = area;
-		best_r = r;
-	    }
-	}
-	
-	if (best_area < 0) {
-	    /* No candidates left. */
-	    vctrace(TC_UI, AnStepEfont ": No better candidate\n");
-	    return;
-	}
-
-	/* Switch. */
-	vctrace(TC_UI, AnStepEfont ": Switching to %s\n", best_r->desc.name);
-	screen_newfont(best_r->desc.name, true, false);
-    } else {
-	/* Try rescaling the current font. */
-	split_t res;
-	varbuf_t r;
-	char *dash = "";
-	int i;
-	const char *new_font_name;
-	unsigned long new_font_size = bigger? efont_scale_size + 1UL:
-	    efont_scale_size - 1UL;
-
-	if (efont_is_scalable) {
-	    split_name(full_efontname, res);
-	    vb_init(&r);
-	    for (i = 0; i < XLFD_NUM_FIELDS; i++) {
-		switch (i) {
-		case XLFD_PIXELSIZE:
-		    vb_appendf(&r, "%s%lu", dash, new_font_size);
-		    break;
-		case XLFD_POINTSIZE:
-		case XLFD_RESX:
-		case XLFD_RESY:
-		case XLFD_AVGWIDTH:
-		    vb_appendf(&r, "%s*", dash);
-		    break;
-		default:
-		    vb_appendf(&r, "%s%s", dash, res[i]);
-		    break;
-		}
-		dash = "-";
-	    }
-	    new_font_name = txdFree(vb_consume(&r));
-	} else {
-	    /* Has variants. */
-	    new_font_name = find_variant(full_efontname, bigger);
-	    if (new_font_name == NULL) {
-		vctrace(TC_UI, AnStepEfont ": no font to switch to\n");
-		return;
-	    }
-	}
-	vctrace(TC_UI, AnStepEfont ": Switching to %s\n", new_font_name);
-	screen_newfont(new_font_name, true, false);
-    }
-    return;
-
-param_error:
-    popup_an_error("Usage: " AnStepEfont "(" KwBigger "|" KwSmaller ")");
 }
 
 /*
@@ -2862,8 +2351,8 @@ render_blanks(int baddr, int height, struct sp *buffer)
 
     XFillRectangle(display, ss->window,
 	get_gc(ss, INVERT_COLOR(0)),
-	x, y - ss->ascent,
-	(ss->char_width * COLS) + 1, (ss->char_height * height));
+	x, y - ss->dims.ascent,
+	(ss->dims.width * COLS) + 1, (ss->dims.height * height));
 
     memmove(&ss->image[baddr], &buffer[baddr],
 	    COLS * height *sizeof(struct sp));
@@ -2963,7 +2452,7 @@ resync_text(int baddr, int len, struct sp *buffer)
 	printf(" FillRectangle(baddr=%s len=%d)\n", rcba(baddr), len);
 #endif /*]*/
 	XFillRectangle(display, ss->window, get_gc(ss, INVERT_COLOR(0)), x,
-		y - ss->ascent, (ss->char_width * len) + 1, ss->char_height);
+		y - ss->dims.ascent, (ss->dims.width * len) + 1, ss->dims.height);
     } else {
 	unsigned long attrs, attrs2;
 	struct sp ra;
@@ -3154,6 +2643,54 @@ linedraw_to_udisplay(int d8_ix, unsigned char c)
     return x;
 }
 
+/**
+ * @brief 'Greek' a DBCS character: Translate it to two-character nil2 equivalent.
+ *
+ * @param[in] buffer	Character in the rendering buffer
+ * @param[out] out	Output buffer for XDrawImageString16
+ */
+static void
+dbcs_greek(struct sp *buffer, XChar2b *out)
+{
+    ucs4_t u = buffer->ucs4?
+	buffer->ucs4:
+	ebcdic_dbcs_to_unicode((buffer[0].u.bits.ec << 8) | buffer[1].u.bits.ec, EUO_BLANK_UNDEF);
+    static struct {
+	ucs4_t u;
+	const char *trans;
+    } greeked[] = {
+	{ 0x3000, "  " },	/* Ideographic space */
+	{ 0x3001, ", " },	/* Ideographic comma */
+	{ 0x3002, ". " },	/* Ideographic full stop */
+	{ 0x300c, "' " },	/* Left corner bracket */
+	{ 0x300d, " ," },	/* Right corner bracket */
+	{ 0x300e, "' " },	/* Left white corner bracket */
+	{ 0x300f, " ," },	/* Right white corner bracket */
+	{ 0xff02, "\"\" " },	/* Fullwidth " */
+	{ 0xff07, "''" },	/* Fullwidth ' */
+	{ 0xff0c, ", " },	/* Fullwidth , */
+	{ 0xff0e, ". " },	/* Fullwidth . */
+	{ 0xff3e, "^ " },	/* Fullwidth ^ */
+	{ 0xff3f, "__" },	/* Fullwidth _ */
+	{ 0xff40, "` " }	/* Fullwidth ` */
+    };
+
+    out[0].byte1 = 0;
+    out[1].byte1 = 0;
+
+    for (unsigned i = 0; i < array_count(greeked); i++) {
+	if (u == greeked[i].u) {
+	    out[0].byte2 = greeked[i].trans[0];
+	    out[1].byte2 = greeked[i].trans[1];
+	    return;
+	}
+    }
+
+    /* Everything else is XX. */
+    out[0].byte2 = 'X';
+    out[1].byte2 = 'X';
+}
+
 /*
  * Render text onto the X display. The region must not span lines.
  */
@@ -3214,7 +2751,7 @@ render_text(struct sp *buffer, int baddr, int len, bool block_cursor,
 		n_sbcs++;
 	    }
 	    /* In SBCS. */
-	    clear_len += ss->char_width;
+	    clear_len += ss->dims.width;
 	} else {
 	    if (n_texts < 0 || !in_dbcs) {
 		/* Switch from nothing or SBCS, to DBCS. */
@@ -3226,11 +2763,11 @@ render_text(struct sp *buffer, int baddr, int len, bool block_cursor,
 		text[n_texts].chars = &rt_buf[j];
 		text[n_texts].nchars = 0;
 		text[n_texts].delta = 0;
-		text[n_texts].font = dbcs_font.font;
+		text[n_texts].font = (ss->dfd != NULL)? ss->dfd->fid: ss->fid;
 		n_dbcs++;
 	    }
 	    /* In DBCS. */
-	    clear_len += 2 * ss->char_width;
+	    clear_len += 2 * ss->dims.width;
 	}
 
 	switch (buffer[i].u.bits.cs) {
@@ -3338,10 +2875,16 @@ render_text(struct sp *buffer, int baddr, int len, bool block_cursor,
 	    break;
 	case CS_DBCS:	/* DBCS */
 	    if (dbcs) {
-		if (buffer[i].ucs4 /* && dbcs_font.unicode*/) {
-		    xlate_dbcs_unicode(buffer[i].ucs4, &rt_buf[j]);
+		if (ss->dfd != NULL) {
+		    if (buffer[i].ucs4) {
+			xlate_dbcs_unicode(ss->dfd, buffer[i].ucs4, &rt_buf[j]);
+		    } else {
+			xlate_dbcs(ss->dfd, buffer[i].u.bits.ec, buffer[i+1].u.bits.ec, &rt_buf[j]);
+		    }
 		} else {
-		    xlate_dbcs(buffer[i].u.bits.ec, buffer[i+1].u.bits.ec, &rt_buf[j]);
+		    dbcs_greek(&buffer[i], &rt_buf[j]);
+		    j++;
+		    text[n_texts].nchars++;
 		}
 		/* Skip the next byte as well. */
 		i++;
@@ -3407,8 +2950,10 @@ render_text(struct sp *buffer, int baddr, int len, bool block_cursor,
     }
 
     /* Draw the text */
-    XFillRectangle(display, ss->window, bg_dc, x, y - ss->ascent, clear_len, ss->char_height);
-    if (one_at_a_time || (n_sbcs && ss->xtra_width) || (n_dbcs && dbcs_font.xtra_width)) {
+    XFillRectangle(display, ss->window, bg_dc, x, y - ss->dims.ascent, clear_len, ss->dims.height);
+    if (one_at_a_time ||
+	    ((ss->dfd != NULL) &&
+	     ((n_sbcs && ss->dims.has_xtra_width) || (n_dbcs && ss->dfd->dims.has_xtra_width)))) {
 	int i, j;
 	int xn = x;
 	XTextItem16 text1;
@@ -3416,49 +2961,49 @@ render_text(struct sp *buffer, int baddr, int len, bool block_cursor,
 	/* XXX: do overstrike */
 	for (i = 0; i < n_texts; i++) {
 	    if (one_at_a_time || text[i].font == ss->fid) {
-		if (one_at_a_time || ss->xtra_width) {
+		if (one_at_a_time || ss->dims.has_xtra_width) {
 		    for (j = 0; j < text[i].nchars; j++) {
 			text1.chars = &text[i].chars[j];
 			text1.nchars = 1;
 			text1.delta = 0;
 			text1.font = ss->fid;
 			XDrawText16(display, ss->window, fg_dc, xn, y, &text1, 1);
-			xn += ss->char_width;
+			xn += ss->dims.width;
 		    }
 		} else {
 		    XDrawText16(display, ss->window, fg_dc, xn, y, &text[i], 1);
-			xn += ss->char_width * text[i].nchars;
+			xn += ss->dims.width * text[i].nchars;
 		}
 	    } else {
-		if (dbcs_font.xtra_width) {
+		if (ss->dfd->dims.has_xtra_width) {
 		    for (j = 0; j < text[i].nchars; j++) {
 			text1.chars = &text[i].chars[j];
 			text1.nchars = 1;
 			text1.delta = 0;
-			text1.font = dbcs_font.font;
+			text1.font = ss->dfd->fid;
 			XDrawText16(display, ss->window, fg_dc, xn, y, &text1, 1);
-			xn += dbcs_font.char_width;
+			xn += ss->dfd->dims.width;
 		    }
 		} else {
 		    XDrawText16(display, ss->window, fg_dc, xn, y, &text[i], 1);
-		    xn += dbcs_font.char_width * text[i].nchars;
+		    xn += ss->dfd->dims.width * text[i].nchars;
 		}
 	    }
 	}
     } else {
 	XDrawText16(display, ss->window, fg_dc, x, y, text, n_texts);
-	if (ss->overstrike && ((attrs->u.bits.gr & GR_INTENSIFY) ||
-		    ((appres.interactive.mono ||
+	if (ss->overstrike &&
+		((attrs->u.bits.gr & GR_INTENSIFY) || ((appres.interactive.mono ||
 		      (!mode3279 && highlight_bold)) &&
 		     ((fg & BASE_MASK) == FA_INT_HIGH_SEL)))) {
 	    XDrawText16(display, ss->window, fg_dc, x+1, y, text, n_texts);
 	}
     }
 
-    if (attrs->u.bits.gr & GR_UNDERLINE) {
+    if (*descent > 1 && (attrs->u.bits.gr & GR_UNDERLINE)) {
 	XDrawLine(display, ss->window, fg_dc, x,
-		y - ss->ascent + ss->char_height - 1, x + clear_len,
-		y - ss->ascent + ss->char_height - 1);
+		y - ss->dims.ascent + ss->dims.height - 1, x + clear_len,
+		y - ss->dims.ascent + ss->dims.height - 1);
     }
 }
 
@@ -3496,17 +3041,17 @@ screen_scroll(unsigned char fg, unsigned char bg)
 		  COLS * sizeof(struct sp));
     XCopyArea(display, ss->window, ss->window, get_gc(ss, 0),
 	ssCOL_TO_X(0),
-	ssROW_TO_Y(1) - ss->ascent,
-	ss->char_width * COLS,
-	ss->char_height * (ROWS - 1),
+	ssROW_TO_Y(1) - ss->dims.ascent,
+	ss->dims.width * COLS,
+	ss->dims.height * (ROWS - 1),
 	ssCOL_TO_X(0),
-	ssROW_TO_Y(0) - ss->ascent);
+	ssROW_TO_Y(0) - ss->dims.ascent);
     ss->copied = true;
     XFillRectangle(display, ss->window, get_gc(ss, INVERT_COLOR(0)),
 	ssCOL_TO_X(0),
-	ssROW_TO_Y(ROWS - 1) - ss->ascent,
-	(ss->char_width * COLS) + 1,
-	ss->char_height);
+	ssROW_TO_Y(ROWS - 1) - ss->dims.ascent,
+	(ss->dims.width * COLS) + 1,
+	ss->dims.height);
     if (was_on) {
 	cursor_on("scroll");
     }
@@ -4313,10 +3858,10 @@ hollow_cursor(int baddr)
 	/* fall through... */
     case DBCS_LEFT:
     case DBCS_SI:
-	cwidth = (2 * ss->char_width) - 1;
+	cwidth = (2 * ss->dims.width) - 1;
 	break;
     default:
-	cwidth = ss->char_width - 1;
+	cwidth = ss->dims.width - 1;
 	break;
     }
 
@@ -4324,10 +3869,10 @@ hollow_cursor(int baddr)
 	    ss->window,
 	    cursor_gc(baddr),
 	    ssCOL_TO_X(BA_TO_COL(fl_baddr(baddr))),
-	    ssROW_TO_Y(BA_TO_ROW(baddr)) - ss->ascent +
+	    ssROW_TO_Y(BA_TO_ROW(baddr)) - ss->dims.ascent +
 		(appres.interactive.mono ? 1 : 0),
 	    cwidth,
-	    ss->char_height - (appres.interactive.mono ? 2 : 1));
+	    ss->dims.height - (appres.interactive.mono ? 2 : 1));
 }
 
 /*
@@ -4347,10 +3892,10 @@ underscore_cursor(int baddr)
 	/* fall through... */
     case DBCS_LEFT:
     case DBCS_SI:
-	cwidth = (2 * ss->char_width) - 1;
+	cwidth = (2 * ss->dims.width) - 1;
 	break;
     default:
-	cwidth = ss->char_width - 1;
+	cwidth = ss->dims.width - 1;
 	break;
     }
 
@@ -4358,8 +3903,8 @@ underscore_cursor(int baddr)
 	    ss->window,
 	    cursor_gc(baddr),
 	    ssCOL_TO_X(BA_TO_COL(fl_baddr(baddr))),
-	    ssROW_TO_Y(BA_TO_ROW(baddr)) - ss->ascent +
-		ss->char_height - 2,
+	    ssROW_TO_Y(BA_TO_ROW(baddr)) - ss->dims.ascent +
+		ss->dims.height - 2,
 	    cwidth,
 	    1);
 }
@@ -4376,9 +3921,9 @@ small_inv_cursor(int baddr)
 	    ss->window,
 	    ss->mcgc,
 	    ssCOL_TO_X(BA_TO_COL(fl_baddr(baddr))),
-	    ssROW_TO_Y(BA_TO_ROW(baddr)) - ss->ascent + 1,
-	    ss->char_width,
-	    (ss->char_height > 2) ? (ss->char_height - 2) : 1);
+	    ssROW_TO_Y(BA_TO_ROW(baddr)) - ss->dims.ascent + 1,
+	    ss->dims.width,
+	    (ss->dims.height > 2) ? (ss->dims.height - 2) : 1);
 }
 
 /*
@@ -4622,7 +4167,7 @@ make_gcs(struct sstate *s)
     }
 
     /* Set the flag for overstriking bold. */
-    s->overstrike = (s->char_width > 1);
+    s->overstrike = (s->dims.width > 1);
 }
 
 /* Set up a default color scheme. */
@@ -5011,7 +4556,7 @@ shift_event(int event_state, bool override)
 {
     if (!override && !in_focus) {
 	/* Ignore shift state changes when we don't have focus. */
-	vctrace(TC_UI, "deferring a shift transition to 0x%x\n", event_state);
+	vtrace(TC_UI, "deferring a shift transition to 0x%x\n", event_state);
 	suppressed_shift.valid = true;
 	suppressed_shift.mask = event_state;
 	return;
@@ -5094,7 +4639,7 @@ screen_focus(bool in)
      */
     if (in) {
 	if (suppressed_shift.valid) {
-	    vctrace(TC_UI, "screen_focus: processing deferred shift 0x%x\n", suppressed_shift.mask);
+	    vtrace(TC_UI, "screen_focus: processing deferred shift 0x%x\n", suppressed_shift.mask);
 	    shift_event(suppressed_shift.mask, false);
 	    suppressed_shift.valid = false;
 	}
@@ -5102,82 +4647,10 @@ screen_focus(bool in)
 	if (current_shift_mask != 0) {
 	    suppressed_shift.valid = true;
 	    suppressed_shift.mask = current_shift_mask;
-	    vctrace(TC_UI, "screen_focus: faking a 0x0 shift\n");
+	    vtrace(TC_UI, "screen_focus: faking a 0x0 shift\n");
 	    shift_event(0, true);
 	}
     }
-}
-
-/*
- * Change fonts.
- */
-static bool
-SetFont_action(ia_t ia, unsigned argc, const char **argv)
-{
-    action_debug(AnSetFont, ia, argc, argv);
-    if (check_argc(AnSetFont, argc, 1, 1) < 0) {
-	return false;
-    }
-
-    screen_newfont(argv[0], true, false);
-    return true;
-}
-
-/*
- * Split an emulatorFontList resource entry, which looks like:
- *  [menu-name:] [#noauto] [#resize] font-name
- * Modifies the input string.
- */
-static void
-split_font_list_entry(char *entry, char **menu_name, bool *noauto,
-	bool *resize, char **font_name)
-{
-    char *colon;
-    char *s;
-    bool any = false;
-
-    if (menu_name != NULL) {
-	*menu_name = NULL;
-    }
-    if (noauto != NULL) {
-	*noauto = false;
-    }
-    if (resize != NULL) {
-	*resize = false;
-    }
-
-    colon = strchr(entry, ':');
-    if (colon != NULL) {
-	if (menu_name != NULL) {
-	    *menu_name = entry;
-	}
-	*colon = '\0';
-	s = colon + 1;
-    } else {
-	s = entry;
-    }
-
-    do {
-	any = false;
-	while (isspace((unsigned char)*s)) {
-	    s++;
-	}
-	if (!strncmp(s, "#noauto", 7) && (!s[7] || isspace((unsigned char)s[7]))) {
-	    if (noauto != NULL) {
-		*noauto = true;
-	    }
-	    s += 7;
-	    any = true;
-	} else if (!strncmp(s, "#resize", 7) && (!s[7] || isspace((unsigned char)s[7]))) {
-	    if (resize != NULL) {
-		*resize = true;
-	    }
-	    s += 7;
-	    any = true;
-	}
-    } while (any);
-
-    *font_name = s;
 }
 
 /* Test for a charset present in a comma-separated list of charsets. */
@@ -5266,6 +4739,10 @@ screen_new_display_charsets(const char *realname)
      * done.
      */
     if (!scale_switching && charsets_present(efont_charset, efont_charset_dbcs, display_charsets)) {
+	if (strchr(required_display_charsets, '+') != NULL && strchr(display_charsets, '+') == NULL) {
+	    /* Switching from DBCS to SBCS. Detach. */
+	    font_detach_dbcs(&nss);
+	}
 	goto done;
     }
 
@@ -5279,7 +4756,7 @@ screen_new_display_charsets(const char *realname)
 	scale.efontname != NULL && !strncmp(scale.efontname, "3270", 4);
     if ((efontname == NULL && (scale_override_3270 || (xappres.efontname == NULL && scale.efontname != NULL)))
 	    || scale_switching) {
-	lff = load_fixed_font(scale.efontname, display_charsets);
+	lff = load_fixed_font(scale.efontname, display_charsets, &nss, &dbcs_font);
 	if (lff != NULL) {
 	    Free(lff);
 	} else {
@@ -5295,7 +4772,7 @@ screen_new_display_charsets(const char *realname)
      * see if it implements the right charset.
      */
     if (chosen_fontname == NULL && efontname == NULL && xappres.efontname != NULL) {
-	lff = load_fixed_font(xappres.efontname, display_charsets);
+	lff = load_fixed_font(xappres.efontname, display_charsets, &nss, &dbcs_font);
 	if (lff != NULL) {
 	    if (strcmp(xappres.efontname, "3270")) {
 		popup_an_error("%s", lff);
@@ -5322,7 +4799,7 @@ screen_new_display_charsets(const char *realname)
 		    continue;
 		}
 
-		lff = load_fixed_font(fn, display_charsets);
+		lff = load_fixed_font(fn, display_charsets, &nss, &dbcs_font);
 		if (lff != NULL) {
 		    Free(lff);
 		} else {
@@ -5337,9 +4814,9 @@ screen_new_display_charsets(const char *realname)
 	     !strcasecmp(display_charsets, "iso8859-1") ||
 	     !strcasecmp(display_charsets, "iso10646-1"))) {
 	    /* Try "fixed-medium-r-normal", which is scalable, and then "fixed". */
-	    if ((lff = load_fixed_font("!fixed-medium-r-normal", display_charsets)) == NULL) {
+	    if ((lff = load_fixed_font("misc-fixed-medium-r-normal--", display_charsets, &nss, &dbcs_font)) == NULL) {
 		font_found = true;
-	    } else if ((lff = load_fixed_font("!fixed", display_charsets)) == NULL) {
+	    } else if ((lff = load_fixed_font("!fixed", display_charsets, &nss, &dbcs_font)) == NULL) {
 		font_found = true;
 	    } else {
 		/* Fatal. */
@@ -5379,7 +4856,7 @@ screen_new_display_charsets(const char *realname)
 		    continue;
 		}
 
-		lff = load_fixed_font(NULL, cs);
+		lff = load_fixed_font(NULL, cs, &nss, &dbcs_font);
 		if (lff != NULL) {
 		    Free(lff);
 		} else {
@@ -5413,32 +4890,44 @@ done:
     return true;
 }
 
-void
+/**
+ * @brief Load a new font.
+ *
+ * @param[in] fontnames		SBCS or SBCS+DBCS font names
+ * @param[in] do_popup		true to pop up an error dialog if it fails
+ * @param[in] is_cs		true to force a screen size update even if the font has not changed
+ *
+ * @returns true if the font was loaded successfully and the screen reconfigured
+ */
+bool
 screen_newfont(const char *fontnames, bool do_popup, bool is_cs)
 {
     char *lff;
 
     /* Do nothing, successfully. */
     if (!is_cs && efontname && !strcasecmp(fontnames, efontname)) {
-	return;
+	return false;
     }
 
     if (!screen_safe_to_reconfigure()) {
-	vctrace(TC_UI, "screen_newfont: not safe to reconfigure, suppressing\n");
-	return;
+	vtrace(TC_UI, "screen_newfont: not safe to reconfigure, suppressing\n");
+	return false;
     }
 
     /* Try the new one. */
-    if ((lff = load_fixed_font(fontnames, required_display_charsets)) != NULL) {
+    if ((lff = load_fixed_font(fontnames, required_display_charsets, &nss, &dbcs_font)) != NULL) {
 	if (do_popup) {
 	    popup_an_error("%s", lff);
+	} else {
+	    trace_error(ET_OTHER, txAsprintf("screen_newfont: %s", lff));
 	}
 	Free(lff);
-	return;
+	return false;
     }
 
     screen_reinit(FONT_CHANGE);
     efont_changed = true;
+    return true;
 }
 
 /*
@@ -5478,388 +4967,28 @@ expand_cslist(const char *s)
     return strcat(strcat(r, " or "), t);
 }
 
-/*
- * Load and query a font.
- * Returns NULL (okay) or an error message.
+/**
+ * @brief Check is a font's charset is in the required set.
+ *
+ * @param[in] charset	Charset implemented by a font
+ * @param[in] reqd	Comma-separated list of allowed charsets
  */
-static char *
-load_fixed_font(const char *names, const char *reqd_display_charsets)
-{
-    int num_names = 1, num_cs = 1;
-    char *name1 = NULL, *name2 = NULL;
-    char *charset1 = NULL, *charset2 = NULL;
-    char *r;
-
-#if defined(DEBUG_FONTPICK) /*[*/
-    fprintf(stderr, "load_fixed_font(\"%s", \"%s\")\n",
-	    names? names: "*", reqd_display_charsets);
-#endif /*]*/
-
-    /* Split out the names and character sets. */
-    if (names) {
-	num_names = split_dbcs_resource(names, '+', &name1, &name2);
-    }
-    num_cs = split_dbcs_resource(reqd_display_charsets, '+', &charset1,
-	    &charset2);
-    if (!names) {
-	num_names = num_cs;
-    }
-    if (num_names == 1 && num_cs >= 2) {
-	Free(name1);
-	Free(name2);
-	Free(charset1);
-	Free(charset2);
-	return NewString("Must specify two font names (SBCS+DBCS)");
-    }
-    if (num_names == 2 && num_cs < 2) {
-	Free(name2);
-	name2 = NULL;
-    }
-
-    /* If there's a DBCS font, load that first. */
-    if (name2 != NULL) {
-	/* Load the second font. */
-	r = lff_single(name2, charset2, true);
-	if (r != NULL) {
-	    Free(name1);
-	    Free(charset1);
-	    return r;
-	}
-    } else {
-	dbcs_font.font_struct = NULL;
-	dbcs_font.font = None;
-	dbcs = false;
-    }
-
-    /* Load the SBCS font. */
-    r = lff_single(name1, charset1, false);
-
-    /* Free the split-out names and return the final result. */
-    Free(name1);
-    Free(name2);
-    Free(charset1);
-    Free(charset2);
-    return r;
-}
-
-static bool
+bool
 charset_in_reqd(const char *charset, const char *reqd)
 {
     char *r = NewString(reqd);
+    txdFree(r);
+
     char *str = r;
     char *tok;
-    bool rv = false;
 
     while ((tok = strtok(str, ",")) != NULL) {
 	str = NULL;
 	if (!strcasecmp(charset, tok)) {
-	    rv = true;
-	    break;
+	    return true;
 	}
     }
-    Free(r);
-    return rv;
-}
-
-/**
- * @brief Rank a partial-selector candidate's character set.
- *
- * @param[in] charset	Candidate character set
- * @param[in] reqd	Required display character set list
- *
- * @return -1 if incompatible, otherwise a lower-is-better rank
- */
-static int
-partial_charset_rank(const char *charset, const char *reqd)
-{
-    if (!strcasecmp(charset, "iso10646-1") &&
-	    (charset_in_reqd(charset, reqd) ||
-	     charset_in_reqd("iso8859-1", reqd))) {
-	return 0;
-    }
-    if (!charset_in_reqd(charset, reqd)) {
-	return -1;
-    }
-    return !strcasecmp(charset, "iso8859-1")? 1: 2;
-}
-
-/**
- * @brief Determine whether an XLFD matches one partial-selector form.
- *
- * @param[in] font_name		Candidate XLFD
- * @param[in] fields		Selector fragments
- * @param[in] nfields		Number of selector fragments
- * @param[in] has_foundry	true if the first fragment denotes the foundry
- *
- * @return true if the candidate matches the selector and required defaults
- */
-static bool
-partial_efont_match(const char *font_name, char **fields, unsigned nfields,
-	bool has_foundry)
-{
-    split_t res;
-    unsigned first = has_foundry? 1: 2;
-    unsigned i;
-
-    if (split_name(font_name, res) != XLFD_NUM_FIELDS) {
-	return false;
-    }
-    for (i = 0; i < nfields; i++) {
-	if (strcasecmp(res[first + i], fields[i])) {
-	    return false;
-	}
-    }
-    if ((XLFD_WEIGHT - first >= nfields && strcasecmp(res[XLFD_WEIGHT], "medium")) ||
-	    (XLFD_SLANT - first >= nfields && strcasecmp(res[XLFD_SLANT], "r")) ||
-	    (XLFD_SETWIDTH - first >= nfields && strcasecmp(res[XLFD_SETWIDTH], "normal"))) {
-	return false;
-    }
-    return !strcasecmp(res[XLFD_SPACING], "m") || !strcasecmp(res[XLFD_SPACING], "c");
-}
-
-/**
- * @brief Construct a scalable XLFD for a target pixel height.
- *
- * @param[in] font_name		Source XLFD
- * @param[in] pixel_size	Desired pixel height
- *
- * @return Allocated XLFD pattern
- */
-static const char *
-scaled_efont_name(const char *font_name, unsigned pixel_size)
-{
-    split_t res;
-    varbuf_t r;
-    const char *dash = "";
-    int i;
-
-    split_name(font_name, res);
-    vb_init(&r);
-    for (i = 0; i < XLFD_NUM_FIELDS; i++) {
-	if (i == XLFD_PIXELSIZE) {
-	    vb_appendf(&r, "%s%u", dash, pixel_size);
-	} else if (i == XLFD_POINTSIZE || i == XLFD_RESX || i == XLFD_RESY || i == XLFD_AVGWIDTH) {
-	    vb_appendf(&r, "%s*", dash);
-	} else {
-	    vb_appendf(&r, "%s%s", dash, res[i]);
-	}
-	dash = "-";
-    }
-    return txdFree(vb_consume(&r));
-}
-
-/**
- * @brief Find the best partial-selector candidate for one selector form.
- *
- * @param[in] fields			Selector fragments
- * @param[in] nfields			Number of selector fragments
- * @param[in] has_foundry		True if the first fragment denotes the foundry
- * @param[in] reqd_display_charset	Required display character set list
- *
- * @return Selected font name, or NULL if none matches
- */
-static const char *
-find_partial_efont_pass(char **fields, unsigned nfields, bool has_foundry, const char *reqd_display_charset)
-{
-    const char *best_scalable = NULL;
-    const char *best_enumerated = NULL;
-    int scalable_rank = 0;
-    int enumerated_rank = 0;
-    int enumerated_size = -1;
-    dfc_t *d;
-
-    for (d = dfc; d != NULL; d = d->next) {
-	int charset_rank;
-	int pixel_size;
-	bool scalable;
-
-	if (!partial_efont_match(d->name, fields, nfields, has_foundry) || d->split_count != XLFD_NUM_FIELDS) {
-	    continue;
-	}
-	charset_rank = partial_charset_rank(d->charset, reqd_display_charset);
-	if (charset_rank < 0) {
-	    continue;
-	}
-	scalable = !strcmp(d->split[XLFD_PIXELSIZE], "0") &&
-		   !strcmp(d->split[XLFD_POINTSIZE], "0") &&
-		   !strcmp(d->split[XLFD_AVGWIDTH], "0");
-	if (scalable) {
-	    if (best_scalable == NULL || charset_rank < scalable_rank) {
-		best_scalable = d->name;
-		scalable_rank = charset_rank;
-	    }
-	    continue;
-	}
-	pixel_size = atoi(d->split[XLFD_PIXELSIZE]);
-	if (pixel_size <= (int)scale.font_height &&
-		(best_enumerated == NULL || charset_rank < enumerated_rank ||
-		 (charset_rank == enumerated_rank &&
-		  pixel_size > enumerated_size))) {
-	    best_enumerated = d->name;
-	    enumerated_size = pixel_size;
-	    enumerated_rank = charset_rank;
-	}
-    }
-    if (best_scalable != NULL) {
-	return scaled_efont_name(best_scalable, scale.font_height);
-    }
-    return best_enumerated;
-}
-
-/**
- * @brief Resolve a partial SBCS font selector.
- *
- * @param[in] selector			Partial selector
- * @param[in] reqd_display_charset	Required display character set list
- *
- * @return Selected font name, or NULL if none matches
- */
-static const char *
-find_partial_efont(const char *selector, const char *reqd_display_charset)
-{
-    char *copy = NewString(selector);
-    char *fields[5];
-    char *s = copy;
-    char *field;
-    char *lasts = NULL;
-    unsigned nfields = 0;
-    const char *result = NULL;
-
-    while ((field = strtok_r(s, "-", &lasts)) != NULL) {
-	s = NULL;
-	if (!*field || nfields == array_count(fields)) {
-	    Free(copy);
-	    return NULL;
-	}
-	fields[nfields++] = field;
-    }
-    if (!nfields) {
-	Free(copy);
-	return NULL;
-    }
-    if (nfields <= 4) {
-	result = find_partial_efont_pass(fields, nfields, false,
-		reqd_display_charset);
-    }
-    if (result == NULL && nfields > 1) {
-	result = find_partial_efont_pass(fields, nfields, true,
-		reqd_display_charset);
-    }
-    Free(copy);
-    return result;
-}
-
-/*
- * Load and query one font.
- * Returns NULL (okay) or an error message.
- */
-static char *
-lff_single(const char *name, const char *reqd_display_charset, bool is_dbcs)
-{
-    XFontStruct *g;
-    const char *best = NULL;
-    const char *partial = NULL;
-
-    vctrace(TC_UI, "lff_single: name %s, cs %s, %s\n",
-	    name? name: "(wild)",
-	    reqd_display_charset, is_dbcs? "dbcs": "sbcs");
-
-    if (name && *name == '!') {
-	name++;
-    }
-
-    if (name) {
-	char **names;
-	int count;
-	XFontStruct *f;
-	unsigned long svalue;
-	char *spacing, *family_name, *font_encoding, *fe, *charset;
-
-	/* Check the character set */
-	names = XListFontsWithInfo(display, name, 1, &count, &f);
-	if (names == NULL) {
-	    if (is_dbcs || (partial = find_partial_efont(name,
-		    reqd_display_charset)) == NULL) {
-		return Asprintf("Font %s:\nno matching font or font family found",
-			scatv(name));
-	    }
-	    best = partial;
-	    goto load;
-	}
-	if (XGetFontProperty(f, a_spacing, &svalue)) {
-	    spacing = XGetAtomName(display, svalue);
-	    txdFree(spacing);
-	} else {
-	    XFreeFontInfo(names, f, count);
-	    return Asprintf("Font %s\nhas no spacing property", scatv(name));
-	}
-	if (strcasecmp(spacing, "c") && strcasecmp(spacing, "m")) {
-	    XFreeFontInfo(names, f, count);
-	    return Asprintf("Font %s\nhas invalid spacing property '%s'",
-		    scatv(name), spacing);
-	}
-	if (XGetFontProperty(f, a_registry, &svalue)) {
-	    family_name = XGetAtomName(display, svalue);
-	} else {
-	    XFreeFontInfo(names, f, count);
-	    return Asprintf("Font %s\nhas no registry property", scatv(name));
-	}
-	if (XGetFontProperty(f, a_encoding, &svalue)) {
-	    font_encoding = XGetAtomName(display, svalue);
-	} else {
-	    XFreeFontInfo(names, f, count);
-	    return Asprintf("Font %s\nhas no encoding property", scatv(name));
-	}
-	if (font_encoding[0] == '-') {
-	    fe = font_encoding + 1;
-	} else {
-	    fe = font_encoding;
-	}
-	XFreeFontInfo(names, f, count);
-	charset = Asprintf("%s-%s", family_name, fe);
-	Free(family_name);
-	Free(font_encoding);
-	if (!charset_in_reqd(charset, reqd_display_charset)) {
-	    char *r = Asprintf("Font %s\nimplements %s, not %s\n", scatv(name),
-		    charset, reqd_display_charset);
-
-	    Free(charset);
-	    return r;
-	}
-	Free(charset);
-
-	best = name;
-    } else {
-	void *cookie;
-	dfc_t *d;
-	int best_pixel_size = 0;
-	char *best_weight = NULL;
-
-	cookie = NULL;
-	while (dfc_search_family(reqd_display_charset, &d, &cookie)) {
-	    if (best == NULL ||
-		(labs(d->points - scale.font_height) <
-		 labs(best_pixel_size - scale.font_height)) ||
-		(best_weight == NULL ||
-		 (!strcasecmp(best_weight, "bold") &&
-		  strcasecmp(d->weight, "bold")))) {
-		best = d->name;
-		best_weight = d->weight;
-		best_pixel_size = d->points;
-	    }
-	}
-	if (best == NULL) {
-	    return Asprintf("No %s fonts found", reqd_display_charset);
-	}
-    }
-
-load:
-    g = XLoadQueryFont(display, best);
-    if (g == NULL) {
-	return Asprintf("Font %s could not be loaded", scatv(best));
-    }
-    set_font_globals(g, best, best, g->fid, is_dbcs);
-    return NULL;
+    return false;
 }
 
 /*
@@ -5870,167 +4999,6 @@ display_charset(void)
 {
     return (required_display_charsets != NULL)? required_display_charsets:
 					        default_display_charset;
-}
-
-/*
- * Set globals based on font name and info
- */
-static void
-set_font_globals(XFontStruct *f, const char *ef, const char *fef, Font ff,
-	bool is_dbcs)
-{
-    unsigned long svalue;
-    unsigned i;
-    char *family_name = NULL;
-    char *font_encoding = NULL;
-    char *fe = NULL;
-    char *font_charset = NULL;
-    unsigned long pixel_size = 0;
-    char *full_font = NULL;
-
-    if (XGetFontProperty(f, a_registry, &svalue)) {
-	family_name = XGetAtomName(display, svalue);
-    }
-    if (family_name == NULL) {
-	Error("Cannot get font family_name");
-    }
-    if (XGetFontProperty(f, a_encoding, &svalue)) {
-	font_encoding = XGetAtomName(display, svalue);
-    }
-    if (font_encoding == NULL) {
-	Error("Cannot get font encoding");
-    }
-    if (font_encoding[0] == '-') {
-	fe = font_encoding + 1;
-    } else {
-	fe = font_encoding;
-    }
-    if (XGetFontProperty(f, a_pixel_size, &svalue)) {
-	pixel_size = svalue;
-    }
-    if (XGetFontProperty(f, a_font, &svalue)) {
-	full_font = XGetAtomName(display, svalue);
-    }
-
-    font_charset = Asprintf("%s-%s", family_name, fe);
-    Free(font_encoding);
-
-    if (is_dbcs) {
-	/* Hack. */
-	dbcs_font.font_struct = f;
-	dbcs_font.font = f->fid;
-	dbcs_font.unicode = !strcasecmp(family_name, "iso10646");
-	dbcs_font.ascent = f->max_bounds.ascent;
-	dbcs_font.descent = f->max_bounds.descent;
-	dbcs_font.char_width = fCHAR_WIDTH(f);
-	dbcs_font.char_height = dbcs_font.ascent + dbcs_font.descent;
-	dbcs_font.d16_ix = display16_init(font_charset);
-	dbcs = true;
-	Replace(full_efontname_dbcs, XtNewString(fef));
-	Replace(efont_charset_dbcs, font_charset);
-
-	Free(family_name);
-	return;
-    }
-
-    Replace(efontname, XtNewString(ef));
-    Replace(full_efontname, XtNewString(full_font? full_font: fef));
-    if (full_font != NULL) {
-	XFree(full_font);
-    }
-    Replace(efont_charset, font_charset);
-    check_scalable_and_variants(full_efontname, &efont_is_scalable, &efont_has_variants);
-    if (efont_is_scalable) {
-	vctrace(TC_UI, "set_font_globals: font %s is scalable\n", ef);
-    } else if (efont_has_variants) {
-	vctrace(TC_UI, "set_font_globals: font %s has size variants\n", ef);
-    } else {
-	vctrace(TC_UI, "set_font_globals: font %s cannot be resized\n", ef);
-    }
-    efont_scale_size = (efont_is_scalable || efont_has_variants)? pixel_size: 0;
-
-    /* Set the dimensions. */
-    nss.char_width  = fCHAR_WIDTH(f);
-    nss.char_height = fCHAR_HEIGHT(f);
-    nss.fid = ff;
-    if (nss.font != NULL) {
-	XFreeFontInfo(NULL, nss.font, 1);
-    }
-    nss.font = f;
-    nss.ascent = f->ascent;
-    nss.descent = f->descent;
-
-    /* Figure out if this is a 3270 font, or a standard X font. */
-    if (XGetFontProperty(f, XA_FAMILY_NAME, &svalue)) {
-	nss.standard_font = (Atom) svalue != a_3270;
-    } else if (!strncmp(efontname, "3270", 4)) {
-	nss.standard_font = false;
-    } else {
-	nss.standard_font = true;
-    }
-
-    /* Set other globals. */
-    if (nss.standard_font) {
-	nss.extended_3270font = false;
-	nss.full_apl_font = false;
-	nss.font_8bit = efont_matches;
-	nss.font_16bit = (f->max_byte1 > 0);
-	nss.d8_ix = display8_init(nss.font_8bit? font_charset: "ascii-7");
-    } else {
-#if defined(BROKEN_MACH32)
-	nss.extended_3270font = false;
-#else
-	nss.extended_3270font = f->max_byte1 > 0 || f->max_char_or_byte2 > 255;
-#endif
-	nss.full_apl_font = !strcmp(ef, "3270"); /* hack! */
-	nss.font_8bit = false;
-	nss.font_16bit = false;
-	nss.d8_ix = display8_init(font_charset);
-    }
-    nss.unicode_font = !strcasecmp(family_name, "iso10646");
-    Free(family_name);
-
-    /* See if this font has any unusually-shaped characters. */
-    INIT_ODD(nss.odd_width);
-    INIT_ODD(nss.odd_lbearing);
-    nss.funky_font = false;
-    if (!nss.extended_3270font && f->per_char != NULL) {
-	for (i = 0; i < 256; i++) {
-	    if (PER_CHAR(f, i).width == 0 &&
-		(PER_CHAR(f, i).rbearing |
-		 PER_CHAR(f, i).lbearing |
-		 PER_CHAR(f, i).ascent |
-		 PER_CHAR(f, i).descent) == 0) {
-		/* Missing character. */
-		continue;
-	    }
-
-	    if (PER_CHAR(f, i).width != f->max_bounds.width) {
-		SET_ODD(nss.odd_width, i);
-		nss.funky_font = true;
-	    }
-	    if (PER_CHAR(f, i).lbearing < 0) {
-		SET_ODD(nss.odd_lbearing, i);
-		nss.funky_font = true;
-	    }
-	}
-    }
-
-    /*
-     * If we've changed the rules for resizing, let the window manager
-     * know.
-     */
-    if (container != NULL) {
-	vctrace(TC_UI, "set_font_globals(\"%s\")\n", ef);
-    }
-}
-
-/*
- * Font initialization.
- */
-void
-font_init(void)
-{
 }
 
 /*
@@ -6140,7 +5108,7 @@ void
 screen_newcodepage(const char *cpname)
 {
     if (!screen_safe_to_reconfigure()) {
-	vctrace(TC_UI, "screen_newcodepage: not safe to reconfigure, suppressing\n");
+	vtrace(TC_UI, "screen_newcodepage: not safe to reconfigure, suppressing\n");
 	return;
     }
 
@@ -6225,7 +5193,7 @@ icon_init(void)
     if (xappres.active_icon) {
 	Dimension iw, ih;
 
-	aicon_font_init();
+	aicon_font_init(&iss, &ailabel_font, &aicon_label_height);
 	aicon_size(&iw, &ih);
 	icon_shell =  XtVaAppCreateShell(
 		"x3270icon",
@@ -6269,59 +5237,6 @@ icon_init(void)
 }
 
 /*
- * Initialize the active icon font information.
- */
-static void
-aicon_font_init(void)
-{
-    XFontStruct *f;
-    Font ff;
-    char **matches;
-    int count;
-
-    if (!xappres.active_icon) {
-	xappres.label_icon = False;
-	return;
-    }
-
-    matches = XListFontsWithInfo(display, xappres.icon_font, 1, &count,
-	    &f);
-    if (matches == NULL) {
-	popup_an_error("No font %s \"%s\"\nactiveIcon will not work",
-		ResIconFont, xappres.icon_font);
-	xappres.active_icon = False;
-	return;
-    }
-    ff = XLoadFont(display, matches[0]);
-    iss.char_width = fCHAR_WIDTH(f);
-    iss.char_height = fCHAR_HEIGHT(f);
-    iss.fid = ff;
-    iss.font = f;
-    iss.ascent = f->ascent;
-    iss.overstrike = false;
-    iss.standard_font = true;
-    iss.extended_3270font = false;
-    iss.font_8bit = false;
-    iss.obscured = true;
-    iss.d8_ix = display8_init("ascii-7");
-    if (xappres.label_icon) {
-	matches = XListFontsWithInfo(display, xappres.icon_label_font, 1,
-		&count, &ailabel_font);
-	if (matches == NULL) {
-	    popup_an_error("Cannot load %s \"%s\" font\nlabelIcon will not "
-		    "work", ResIconLabelFont, xappres.icon_label_font);
-	    xappres.label_icon = False;
-	    return;
-	}
-	ailabel_font->fid = XLoadFont(display, matches[0]);
-	aicon_label_height = fCHAR_HEIGHT(ailabel_font) + 2;
-    }
-    INIT_ODD(iss.odd_width);
-    INIT_ODD(iss.odd_lbearing);
-    iss.funky_font = false;
-}
-
-/*
  * Determine the current size of the active icon.
  */
 static void
@@ -6330,8 +5245,8 @@ aicon_size(Dimension *iw, Dimension *ih)
     XIconSize *is;
     int count;
 
-    *iw = maxCOLS*iss.char_width + 2*VHALO;
-    *ih = maxROWS*iss.char_height + 2*HHALO + aicon_label_height;
+    *iw = maxCOLS*iss.dims.width + 2*VHALO;
+    *ih = maxROWS*iss.dims.height + 2*HHALO + aicon_label_height;
     if (XGetIconSizes(display, root_window, &is, &count)) {
 	if (*iw > (unsigned) is[0].max_width) {
 	    *iw = is[0].max_width;
@@ -6484,592 +5399,13 @@ lock_icon(enum mcursor_state state)
     flip_icon(icon_inverted, state);
 }
 
-/* Check the font menu for an existing name. */
-static bool
-font_in_menu(const char *font)
-{
-    struct font_list *g;
-
-    for (g = font_list; g != NULL; g = g->next) {
-	if (!strcasecmp(NO_BANG(font), NO_BANG(g->font))) {
-	    return true;
-	}
-    }
-    return false;
-}
-
-/* Add a font to the font menu. */
-static bool
-add_font_to_menu(char *label, const char *font)
-{
-    struct font_list *f;
-
-    label = NewString(label);
-    f = (struct font_list *)XtMalloc(sizeof(*f));
-    if (!split_hier(label, &f->label, &f->parents)) {
-	Free((XtPointer)f);
-	return false;
-    }
-    f->font = NewString(font);
-    f->next = NULL;
-    f->mlabel = label;
-    if (font_list) {
-	font_last->next = f;
-    } else {
-	font_list = f;
-    }
-    font_last = f;
-    font_count++;
-    return true;
-}
-
-/**
- * @brief Rebuild the list of partial font-family selectors.
- *
- * @param charset_name Comma-separated required display character sets.
- */
-static void
-init_font_families(const char *charset_name)
-{
-    font_family_list_t names;
-    struct font_family *family;
-    struct font_family *last = NULL;
-    const char **cached_names;
-    dfc_t *d;
-    size_t i;
-    size_t nfonts = 0;
-
-    while (font_families != NULL) {
-	family = font_families->next;
-	Free(font_families->name);
-	Free(font_families);
-	font_families = family;
-    }
-    font_family_count = 0;
-    if (dbcs || charset_name == NULL) {
-	return;
-    }
-
-    for (d = dfc; d != NULL; d = d->next) {
-	if (d->good) {
-	    nfonts++;
-	}
-    }
-    if (nfonts == 0) {
-	return;
-    }
-    cached_names = (const char **)Malloc(nfonts * sizeof(*cached_names));
-    for (d = dfc, i = 0; d != NULL; d = d->next) {
-	if (d->good) {
-	    cached_names[i++] = d->name;
-	}
-    }
-    font_family_list(cached_names, nfonts, charset_name, &names);
-    Free(cached_names);
-    for (i = 0; i <= names.count; i++) {
-	if (i == 0 && !have_3270_fonts) {
-	    continue;
-	}
-	family = (struct font_family *)XtMalloc(sizeof(*family));
-	family->name = i? names.names[i - 1]: NewString("3270");
-	family->next = NULL;
-	if (last == NULL) {
-	    font_families = family;
-	} else {
-	    last->next = family;
-	}
-	last = family;
-	font_family_count++;
-    }
-    Free(names.names);
-}
-
-/*
- * Resize font list parser.
- */
-static void
-init_fonts_from_resources(char *charset_name)
-{
-    char *ms;
-    struct rsfont *r;
-    struct font_list *f;
-    char *dupcsn, *csn, *buf;
-    char *lasts = NULL;
-    XFontStruct *fs;
-    char *hier_name;
-
-    /* Clear the old lists. */
-    while (resource_rsfonts != NULL) {
-	r = resource_rsfonts->next;
-	Free(resource_rsfonts->desc.name);
-	Free(resource_rsfonts);
-	resource_rsfonts = r;
-    }
-    while (font_list != NULL) {
-	f = font_list->next;
-	if (font_list->parents != NULL) {
-	    free_parents(font_list->parents);
-	}
-	Free(font_list->label);
-	Free(font_list->mlabel);
-	Free(font_list->font);
-	Free(font_list);
-	font_list = f;
-    }
-    font_last = NULL;
-    font_count = 0;
-    resource_font_count = 0;
-
-    /* If there's no character set, we're done. */
-    if (charset_name == NULL) {
-	return;
-    }
-
-    /* Get the emulatorFontList resource. */
-    ms = get_fresource("%s.%s", ResEmulatorFontList, charset_name);
-    if (ms != NULL) {
-	char *ns;
-	char *line;
-	char *label;
-	char *font;
-	bool resize;
-	char **matches;
-	int count;
-	const char *plus;
-	char *fcopy;
-
-	ns = ms = NewString(ms);
-	while (split_lresource(&ms, &line) == 1) {
-
-	    vctrace(TC_UI, "init_fonts_from_resources: parsing %s\n", line);
-
-	    /* Figure out what it's about. */
-	    split_font_list_entry(line, &label, NULL, &resize, &font);
-	    if (!*font) {
-		continue;
-	    }
-
-	    /* Search for duplicates. */
-	    if (font_in_menu(font)) {
-		continue;
-	    }
-
-	    /* Add it to the font_list (menu) if it exists. */
-	    fcopy = NewString(NO_BANG(font));
-	    txdFree(fcopy);
-	    if ((plus = strchr(fcopy, '+')) != NULL) {
-		*(fcopy + (plus - fcopy)) = '\0';
-	    }
-	    matches = XListFonts(display, NO_BANG(fcopy), 1, &count);
-	    if (matches == NULL) {
-		vctrace(TC_UI, "init_fonts_from_resources: no such font %s\n", NO_BANG(fcopy));
-		continue;
-	    }
-	    XFreeFontNames(matches);
-	    if (!add_font_to_menu((label != NULL)? label: NO_BANG(font), font)) {
-		continue;
-	    }
-	    resource_font_count++;
-
-	    /* Add it to the resize menu, if possible. */
-	    if (!resize) {
-		continue;
-	    }
-	    /*
-	     * If DBCS (names split by +), we need to load both, and use the
-	     * maximum height, width and descent of the two,
-	     */
-	    matches = XListFontsWithInfo(display, fcopy, 1, &count, &fs);
-	    if (matches == NULL) {
-		vctrace(TC_UI, "init_fonts_from_resources: no such font %s\n", font);
-		continue;
-	    }
-	    r = (struct rsfont *)XtMalloc(sizeof(*r));
-	    r->desc.name = XtNewString(font);
-	    r->desc.width = fCHAR_WIDTH(fs);
-	    r->desc.height = fCHAR_HEIGHT(fs);
-	    r->desc.descent = fs->descent;
-	    XFreeFontInfo(matches, fs, count);
-
-	    if (plus != NULL) {
-		int w;
-
-		matches = XListFontsWithInfo(display, plus + 1, 1, &count, &fs);
-		if (matches == NULL) {
-		    vctrace(TC_UI, "init_fonts_from_resources: no such font %s\n", plus + 1);
-		    continue;
-		}
-		w = fCHAR_WIDTH(fs);
-		if (w > r->desc.width * 2) {
-		    r->desc.width = w / 2; /* XXX: round-off error if odd? */
-		}
-		if (fCHAR_HEIGHT(fs) > r->desc.height) {
-		    r->desc.height = fCHAR_HEIGHT(fs);
-		}
-		if (fs->descent > r->desc.descent) {
-		    r->desc.descent = fs->descent;
-		}
-		XFreeFontInfo(matches, fs, count);
-	    }
-
-	    r->next = resource_rsfonts;
-	    resource_rsfonts = r;
-	}
-	free(ns);
-    }
-
-    /*
-     * In DBCS mode, if we've found at least one appropriate font from the
-     * list, we're done.
-     */
-    if (dbcs) {
-	init_font_families(charset_name);
-	return;
-    }
-
-    /* Add 'fixed' to the menu, so there's at least one alternative. */
-    const char *fx = find_partial_efont("fixed-medium-r-normal", "iso10646-1");
-    add_font_to_menu("fixed", fx? "!fixed-medium-r-normal": "!fixed");
-
-    /* Expand out wild-cards based on the display character set names. */
-    buf = dupcsn = NewString(charset_name);
-    while ((csn = strtok_r(buf, ",", &lasts)) != NULL) {
-	void *cookie;
-	const char *name;
-
-	buf = NULL;
-	if (!strncasecmp(csn, "3270cg", 6)) {
-	    continue;
-	}
-
-	cookie = NULL;
-	while ((name = dfc_search_family(csn, NULL, &cookie)) != NULL) {
-	    if (!font_in_menu(name)) {
-		const char *dash1 = NULL, *dash2 = NULL;
-
-		if (name[0] == '-') {
-		    dash1 = strchr(name + 1, '-');
-		    if (dash1 != NULL) {
-			dash2 = strchr(dash1 + 1, '-');
-		    }
-		}
-		if (dash2 != NULL) {
-		    hier_name = Asprintf("%s>%.*s>%s",
-			    csn, (int)(dash2 - name - 1), name + 1, dash2 + 1);
-		} else
-		    hier_name = Asprintf("%s>%s", csn, name);
-		add_font_to_menu(hier_name, name);
-		Free(hier_name);
-	    }
-	}
-    }
-    Free(dupcsn);
-    init_font_families(charset_name);
-}
-
-/*
- * Handle ConfigureNotify events.
- */
-
-/*
- * Find the next variant of a font.
- */
-static char *
-find_next_variant(const char *font_name, void **dp, int *size)
-{
-    split_t res;
-    dfc_t *d;
-    dfc_t **xdp = (dfc_t **)dp;
-
-    /* Split out the fields for this font. */
-    split_name(font_name, res);
-
-    for (d = *xdp? (*xdp)->next: dfc; d != NULL; d = d->next) {
-	bool matches = true;
-	int i;
-
-	if (!strcasecmp(font_name, d->name) || !d->good) {
-	    continue;
-	}
-	if (!strcasecmp(d->split[XLFD_PIXELSIZE], "0")) {
-	    /* A rescalable font is not a variant. */
-	    continue;
-	}
-	for (i = 0; matches && i < XLFD_NUM_FIELDS; i++) {
-	    switch (i) {
-	    case XLFD_PIXELSIZE:
-	    case XLFD_POINTSIZE:
-	    case XLFD_RESX:
-	    case XLFD_RESY:
-	    case XLFD_AVGWIDTH:
-	    	/* These can differ. */
-		break;
-	    default:
-	    	/* These can't. */
-		if (strcasecmp(res[i], d->split[i])) {
-		    matches = false;
-		}
-		break;
-	    }
-	}
-	if (!matches) {
-	    continue;
-	}
-	*size = atoi(d->split[XLFD_PIXELSIZE]);
-	*dp = (void **)d;
-	return d->name;
-    }
-    *size = 0;
-    *dp = NULL;
-    return NULL;
-}
-
-/* Generate the variants of a non-scalable font. */
-static struct rsfont *
-generate_non_scalable(char *key)
-{
-    struct rsfont *rdyn = NULL;
-    struct rsfont *rlast = NULL;
-    char *next_name;
-    void *x = NULL;
-    int p;
-    drc_t *d;
-
-    while ((next_name = find_next_variant(full_efontname, &x, &p)) != NULL) {
-	int count;
-	XFontStruct *fs;
-	char **matches;
-	struct rsfont *r;
-
-	matches = XListFontsWithInfo(display, next_name, 1, &count, &fs);
-	if (matches == NULL) {
-	    continue;
-	}
-	r = (struct rsfont *)XtMalloc(sizeof(*r));
-	r->desc.name = XtNewString(next_name);
-	r->desc.width = fCHAR_WIDTH(fs);
-	r->desc.height = fCHAR_HEIGHT(fs);
-	r->desc.descent = fs->descent;
-	XFreeFontInfo(matches, fs, count);
-
-	/* Add it to end of the list. */
-	r->next = NULL;
-	if (rlast != NULL) {
-	    rlast->next = r;
-	} else {
-	    rdyn = r;
-	}
-	rlast = r;
-    }
-
-    /* Add the list to the cache. */
-    d = (drc_t *)Malloc(sizeof(drc_t));
-    d->key = key;
-    d->scalable = false;
-    d->u.rsfonts = rdyn;
-    d->next = drc;
-    drc = d;
-
-    /* That's our candidate list. */
-    return rdyn;
-}
-
-/* Compute the area for a font. */
-static void
-compute_area(struct rsfont_desc *r)
-{
-    Dimension cw, ch;	/* container_width, container_height */
-    Dimension mkw;
-
-    /* Recompute for the current screen rows/columns. */
-    cw = SCREEN_WIDTH(r->width, HHALO) + 2 + scrollbar_width;
-    mkw = min_keypad_width();
-    if (kp_placement == kp_integral && xappres.keypad_on && cw < mkw) {
-	cw = mkw;
-    }
-
-    ch = menubar_qheight(cw) + SCREEN_HEIGHT(r->height, r->descent, VHALO) + 2;
-    if (kp_placement == kp_integral && xappres.keypad_on) {
-	ch += keypad_qheight();
-    }
-
-    r->total_width = cw;
-    r->total_height = ch;
-    r->area = cw * ch;
-}
-
-/* Allocate a scalable font. */
-struct rsfont_desc *
-allocate_rsfont(int p)
-{
-    split_t res;
-    varbuf_t rv;
-    char *dash = "";
-    char *new_font_name;
-    char **matches;
-    int count;
-    XFontStruct *fs;
-    struct rsfont_desc *r;
-    int i;
-
-    split_name(full_efontname, res);
-    vb_init(&rv);
-    dash = "";
-    for (i = 0; i < XLFD_NUM_FIELDS; i++) {
-	switch (i) {
-	case XLFD_PIXELSIZE:
-	    vb_appendf(&rv, "%s%i", dash, p);
-	    break;
-	case XLFD_POINTSIZE:
-	case XLFD_RESX:
-	case XLFD_RESY:
-	case XLFD_AVGWIDTH:
-	    vb_appendf(&rv, "%s*", dash);
-	    break;
-	default:
-	    vb_appendf(&rv, "%s%s", dash, res[i]);
-	    break;
-	}
-	dash = "-";
-    }
-    new_font_name = vb_consume(&rv);
-
-    /* Get the basic information. */
-    matches = XListFontsWithInfo(display, new_font_name, 1, &count, &fs);
-    if (matches == NULL) {
-	/* XXX: This could mess with the binary search. */
-	Free(new_font_name);
-	return NULL;
-    }
-    r = Calloc(1, sizeof(struct rsfont_desc));
-    r->name = new_font_name;
-    r->width = fCHAR_WIDTH(fs);
-    r->height = fCHAR_HEIGHT(fs);
-    r->descent = fs->descent;
-    r->pixelsize = p;
-    XFreeFontInfo(matches, fs, count);
-    return r;
-}
-
-/* Search for the best scalable font. */
-static struct rsfont_desc *
-search_scalable(drc_t *d, int target_height, bool use_pixelsize)
-{
-    struct rsfont_desc *best = NULL;
-    struct rsfont_desc *r;
-    int current;
-    int low_bound = F_MIN - 1;
-    int high_bound = F_MAX + 1;
-    bool any = false;
-
-    /*
-     * Find the font with the largest area or height that fits within the requested
-     * dimensions.
-     *
-     * Classic binary search.
-     */
-    current = (high_bound - low_bound) / 2;
-    while (true) {
-	int cnext;
-
-	if (any) {
-	    vctrace(TC_UI, ";");
-	} else {
-	    vctrace(TC_UI, " search_scalable(");
-	    if (use_pixelsize) {
-		vctrace(TC_UI, "%d", target_height);
-	    }
-	    vctrace(TC_UI, "):");
-	}
-	vctrace(TC_UI, " [%d %d %d]", low_bound, current, high_bound);
-	any = true;
-	if ((r = d->u.rsfont_descs[current]) == NULL) {
-	    /* This is a new size. */
-	    r = allocate_rsfont(current);
-	    if (r != NULL) {
-		vctrace(TC_UI, "*");
-		d->u.rsfont_descs[current] = r;
-	    } else {
-		vctrace(TC_UI, " no font\n");
-		return NULL;
-	    }
-	}
-	if (!use_pixelsize) {
-	    compute_area(r);
-	}
-
-	bool too_big = use_pixelsize?
-	    (r->pixelsize > target_height):
-	    (r->total_width > cn.width || r->total_height > cn.height);
-
-	if (too_big) {
-	    /* Too big. */
-	    vctrace(TC_UI, " too big");
-	    if (current == F_MIN) {
-		/* Nothing fits. */
-		vctrace(TC_UI, ", nothing fits -> %d\n", current);
-		return r;
-	    }
-
-	    /* Search down. */
-	    cnext = current - (current - low_bound) / 2;
-	    if (cnext == current) {
-		vctrace(TC_UI, ", can't to go down");
-		current = F_MIN;
-		continue;
-	    }
-	    high_bound = current;
-	    current = cnext;
-	    continue;
-	}
-
-	vctrace(TC_UI, " not too big");
-	best = r;
-
-	/* Try going up to see if we can do better. */
-	cnext = current + (high_bound - current) / 2;
-	if (cnext == current) {
-	    vctrace(TC_UI, ", can't go up -> %d\n", current);
-	    return r;
-	}
-	low_bound = current - 1;
-	current = cnext;
-    }
-
-    return best;
-}
-
-/* Generate a resize cache for a scalable font, and search it. */
-static struct rsfont_desc *
-generate_scalable(char *key, int target_height, bool use_pixelsize)
-{
-    drc_t *d;
-
-    vctrace(TC_UI, "Did not find scalable font %s in drc, building\n", key);
-
-    /* Add to the cache. */
-    d = (drc_t *)Malloc(sizeof(drc_t));
-    d->key = key;
-    d->scalable = true;
-    d->u.rsfont_descs = Calloc(F_MAX + 1, sizeof(struct rsfont_desc *));
-    d->next = drc;
-    drc = d;
-
-    /* Search the list. */
-    return search_scalable(d, target_height, use_pixelsize);
-}
-
 /* Perform a resize operation. */
 static void
 do_resize(void)
 {
-    struct rsfont *r;
-    struct rsfont_desc *best = NULL;
-    struct rsfont *rcand = NULL;
-
     if (nss.standard_font && !efont_scale_size) {
-	vctrace(TC_UI, "  no scalable font available\n");
-	vctrace(TC_UI, "setting fixed_from cn %dx%d\n", cn.width, cn.height);
+	vtrace(TC_UI, "  no scalable font available\n");
+	vtrace(TC_UI, "setting fixed_from cn %dx%d\n", cn.width, cn.height);
 	fixed_width = cn.width;
 	fixed_height = cn.height;
 	screen_reinit(FONT_CHANGE);
@@ -7082,42 +5418,36 @@ do_resize(void)
      * current keypad, model, and scrollbar settings, and snapped to the
      * minimum size.
      */
+    struct rsfont_desc *best = NULL;
+    struct rsfont *rcand = NULL;
+    int skip = 0;
+    int chop = 0;
     if (!dbcs && nss.standard_font) {
-	split_t res;
-	varbuf_t rv;
-	int i;
-	char *dash = "";
-	char *key;
-	drc_t *d;
-
-	/* Construct the cache key. */
-	split_name(full_efontname, res);
-	vb_init(&rv);
-	for (i = 0; i < XLFD_PIXELSIZE; i++) {
-	    vb_appendf(&rv, "%s%s", dash, res[i]);
-	    dash = "-";
+	split_t split;
+	split_xlfd(full_efontname, split);
+	for (int i = 0; i < XLFD_PIXELSIZE; i++) {
+	    skip += 1 + strlen(split[i]);
 	}
-	key = vb_consume(&rv);
+	chop = 2 + strlen(split[XLFD_REGISTRY]) + strlen(split[XLFD_ENCODING]);
 
-	/* Seach for a match. */
-	for (d = drc; d != NULL; d = d->next) {
-	    if (!strcasecmp(key, d->key)) {
-		break;
-	    }
-	}
-	if (d != NULL) {
-	    if (d->scalable) {
-		vctrace(TC_UI, "Found scalable font %s in drc\n", key);
-		best = search_scalable(d, -1, false);
+	/* Find the entry in the DRC. */
+	const char *key;
+	drc_t *dr = find_drc(full_efontname, &key);
+	if (dr != NULL) {
+	    if (dr->scalable) {
+		vtrace(TC_UI, "  found scalable font %s in drc\n", key);
+		scale_goal_t goal = { .mode = USE_AREA, .u.area.width = cn.width, .u.area.height = cn.height };
+		best = search_scalable(dr, goal);
 	    } else {
-		vctrace(TC_UI, "Found non-scalable font %s in drc\n", key);
-		rcand = d->u.rsfonts;
+		vtrace(TC_UI, "  found non-scalable font %s in drc\n", key);
+		rcand = dr->u.rsfonts;
 	    }
 	} else {
 	    if (efont_is_scalable) {
-		best = generate_scalable(key, -1, false);
+		scale_goal_t goal = { .mode = USE_AREA, .u.area.width = cn.width, .u.area.height = cn.height };
+		best = generate_and_search_scalable(key, goal);
 	    } else {
-		rcand = generate_non_scalable(key);
+		rcand = generate_non_scalable(full_efontname, key);
 	    }
 	}
     } else {
@@ -7125,7 +5455,7 @@ do_resize(void)
     }
 
     /* Compute the area of the screen with each font. */
-    for (r = rcand; r != (struct rsfont *) NULL; r = r->next) {
+    for (struct rsfont *r = rcand; r != (struct rsfont *) NULL; r = r->next) {
 	compute_area(&r->desc);
     }
 
@@ -7133,11 +5463,20 @@ do_resize(void)
      * Find the font with the largest area that fits within the requested
      * dimensions.
      */
-    for (r = rcand; r != (struct rsfont *) NULL; r = r->next) {
+    for (struct rsfont *r = rcand; r != (struct rsfont *) NULL; r = r->next) {
+	vtrace(TC_UI, "  %.*s %ux%u area %u vs cn %ux%u best area %u, ",
+			(int)(strlen(r->desc.name) - skip - chop), r->desc.name + skip,
+			r->desc.total_width, r->desc.total_height,
+			r->desc.area,
+			cn.width,cn.height,
+			best != NULL? best->area: 0);
 	if (r->desc.total_width <= cn.width &&
 	    r->desc.total_height <= cn.height &&
 	    (best == NULL || r->desc.area > best->area)) {
+	    vtrace(TC_UI, "new best\n");
 	    best = &r->desc;
+	} else {
+	    vtrace(TC_UI, "rejecting\n");
 	}
     }
 
@@ -7145,100 +5484,39 @@ do_resize(void)
      * If the screen got smaller, but none of the fonts is small enough,
      * switch to the smallest.
      */
-    if (!best && cn.width <= main_width && cn.height <= main_height) {
-	for (r = rcand; r != (struct rsfont *) NULL; r = r->next) {
+    if (best == NULL && cn.width <= main_width && cn.height <= main_height) {
+	for (struct rsfont *r = rcand; r != (struct rsfont *) NULL; r = r->next) {
 	    if (best == NULL || r->desc.area < best->area) {
 		best = &r->desc;
 	    }
 	}
+	if (best != NULL) {
+	    vtrace(TC_UI, "  best (not small enough) is %.*s\n",
+		    (int)(strlen(best->name) - skip - chop), best->name + skip);
+	}
     }
 
-    if (!best || (efontname && !strcmp(best->name, efontname))) {
+    if (best == NULL || (efontname != NULL && !strcmp(best->name, efontname))) {
 	/* Accept the change and float inside the new size. */
-	vctrace(TC_UI, "  no better font available\n");
-	vctrace(TC_UI, "setting fixed %dx%d\n", cn.width, cn.height);
+	vtrace(TC_UI, "  no better font available\n");
+	vtrace(TC_UI, "setting fixed %dx%d\n", cn.width, cn.height);
 	fixed_width = cn.width;
 	fixed_height = cn.height;
 	screen_reinit(FONT_CHANGE);
 	clear_fixed();
     } else {
 	/* Change fonts. */
-	vctrace(TC_UI, "    switching to font '%s', snap size %dx%d\n",
+	vtrace(TC_UI, "    switching to font '%s', snap size %dx%d\n",
 		best->name, best->total_width, best->total_height);
-	vctrace(TC_UI, "setting fixed_from cn %dx%d\n", cn.width, cn.height);
+	vtrace(TC_UI, "setting fixed_from cn %dx%d\n", cn.width, cn.height);
 	fixed_width = cn.width;
 	fixed_height = cn.height;
-	screen_newfont(best->name, false, true);
-    }
-}
-
-/**
- * @brief Find a scaled non-3270 font for a new scale size.
- *
- * @returns Font name, or NULL.
- */
-static const char *
-resize_font_for_scale(void)
-{
-    struct rsfont *r;
-    struct rsfont_desc *best = NULL;
-    struct rsfont *rcand = NULL;
-
-    if (nss.standard_font && !efont_scale_size) {
-	return NULL;
-    }
-
-    /* Search. */
-    if (!dbcs && nss.standard_font) {
-	split_t res;
-	varbuf_t rv;
-	int i;
-	char *dash = "";
-	char *key;
-	drc_t *d;
-
-	/* Construct the cache key. */
-	split_name(full_efontname, res);
-	vb_init(&rv);
-	for (i = 0; i < XLFD_PIXELSIZE; i++) {
-	    vb_appendf(&rv, "%s%s", dash, res[i]);
-	    dash = "-";
-	}
-	key = vb_consume(&rv);
-
-	/* Seach for a match. */
-	for (d = drc; d != NULL; d = d->next) {
-	    if (!strcasecmp(key, d->key)) {
-		break;
-	    }
-	}
-	if (d != NULL) {
-	    if (d->scalable) {
-		vctrace(TC_UI, "Found scalable font %s in drc\n", key);
-		best = search_scalable(d, scale.font_height, true);
-	    } else {
-		vctrace(TC_UI, "Found non-scalable font %s in drc\n", key);
-		rcand = d->u.rsfonts;
-	    }
-	} else {
-	    if (efont_is_scalable) {
-		best = generate_scalable(key, scale.font_height, true);
-	    } else {
-		rcand = generate_non_scalable(key);
-	    }
-	}
-    } else {
-	rcand = resource_rsfonts;
-    }
-
-    /* Find the font with the largest height that fits within the rescaled height. */
-    for (r = rcand; r != (struct rsfont *) NULL; r = r->next) {
-	if (r->desc.height < scale.font_height && (best == NULL || r->desc.height > best->height)) {
-	    best = &r->desc;
+	if (!screen_newfont(best->name, false, true)) {
+	    vtrace(TC_UI, "font load failed, processing resize\n");
+	    screen_reinit(FONT_CHANGE);
+	    clear_fixed();
 	}
     }
-
-    return best? best->name: NULL;
 }
 
 /*
@@ -7271,7 +5549,7 @@ process_configure(bool from_timeout)
 {
     bool needs_moving = false;
 
-    vctrace(TC_UI, "process_configure(%s) %hux%hu+%hd+%hd\n",
+    vtrace(TC_UI, "process_configure(%s) %hux%hu+%hd+%hd\n",
 	    from_timeout? "timeout": "synchronous",
 	    cn.width, cn.height, cn.x, cn.y);
 
@@ -7288,9 +5566,9 @@ process_configure(bool from_timeout)
 
     clear_fixed();
     if (cn.width == main_width && cn.height == main_height) {
-	vctrace(TC_UI, "  width and height match, done\n");
+	vtrace(TC_UI, "  width and height match, done\n");
     } else {
-	vctrace(TC_UI, "  width and height do not match, resizing\n");
+	vtrace(TC_UI, "  width and height do not match, resizing\n");
 	do_resize();
     }
 
@@ -7359,7 +5637,7 @@ PA_ConfigureNotify_xaction(Widget w _is_unused, XEvent *event,
 
     if (user_resize_allowed) {
 	/* Take the current dimensions as fixed. */
-	vctrace(TC_UI, "setting fixed %dx%d\n", cn.width, cn.height);
+	vtrace(TC_UI, "setting fixed %dx%d\n", cn.width, cn.height);
 	fixed_width = cn.width;
 	fixed_height = cn.height;
     }
@@ -7388,11 +5666,12 @@ void
 PA_VisibilityNotify_xaction(Widget w _is_unused, XEvent *event _is_unused,
 	String *params _is_unused, Cardinal *num_params _is_unused)
 {
-    XVisibilityEvent *e;
-
     xaction_debug(PA_VisibilityNotify_xaction, event, params, num_params);
-    e = (XVisibilityEvent *)event;
-    nss.obscured = (e->state != VisibilityUnobscured);
+
+    if (w == nss.widget) {
+	XVisibilityEvent *e = (XVisibilityEvent *)event;
+	nss.obscured = (e->state != VisibilityUnobscured);
+    }
 }
 
 /*
@@ -7403,18 +5682,15 @@ void
 PA_GraphicsExpose_xaction(Widget w _is_unused, XEvent *event _is_unused,
 	String *params _is_unused, Cardinal *num_params _is_unused)
 {
-    int i;
-
     xaction_debug(PA_GraphicsExpose_xaction, event, params, num_params);
 
     if (nss.copied) {
 	/*
 	 * Force a screen redraw.
 	 */
-	memset((char *) ss->image, 0,
-		(maxROWS*maxCOLS) * sizeof(struct sp));
+	memset((char *) ss->image, 0, (maxROWS*maxCOLS) * sizeof(struct sp));
 	if (visible_control) {
-	    for (i = 0; i < maxROWS*maxCOLS; i++) {
+	    for (int i = 0; i < maxROWS*maxCOLS; i++) {
 		ss->image[i].u.bits.ec = EBC_space;
 	    }
 	}
@@ -7452,7 +5728,7 @@ display_heightMM(void)
 
 /* Translate an EBCDIC DBCS character to a display character. */
 static void
-xlate_dbcs(unsigned char c0, unsigned char c1, XChar2b *r)
+xlate_dbcs(dbcs_font_t *dfd, unsigned char c0, unsigned char c1, XChar2b *r)
 {
     unsigned long u;
     int d;
@@ -7469,7 +5745,7 @@ xlate_dbcs(unsigned char c0, unsigned char c1, XChar2b *r)
 	r->byte2 = 0;
     }
     u = ebcdic_dbcs_to_unicode((c0 << 8) | c1, EUO_BLANK_UNDEF);
-    d = display16_lookup(dbcs_font.d16_ix, u);
+    d = display16_lookup(dfd->d16_ix, u);
     if (d >= 0) {
 	r->byte1 = (d >> 8) & 0xff;
 	r->byte2 = d & 0xff;
@@ -7485,9 +5761,9 @@ xlate_dbcs(unsigned char c0, unsigned char c1, XChar2b *r)
 
 /* Translate a Unicode character to a display character. */
 static void
-xlate_dbcs_unicode(ucs4_t ucs, XChar2b *r)
+xlate_dbcs_unicode(dbcs_font_t *dfd, ucs4_t ucs, XChar2b *r)
 {
-    int d = display16_lookup(dbcs_font.d16_ix, ucs);
+    int d = display16_lookup(dfd->d16_ix, ucs);
 
     if (d >= 0) {
 	r->byte1 = (d >> 8) & 0xff;
@@ -7640,7 +5916,7 @@ im_callback(Display *display, XPointer client_data, XPointer call_data)
 	}
 
 	spot.x = 0;
-	spot.y = ovs_offset * nss.char_height;
+	spot.y = ovs_offset * nss.dims.height;
 	local_win_rect.x = 1;
 	local_win_rect.y = 1;
 	local_win_rect.width  = main_width;
@@ -7713,8 +5989,8 @@ send_spot_loc(void)
     XPoint spot;
     XVaNestedList preedit_attr;
 
-    spot.x = (cursor_addr % COLS) * nss.char_width + hhalo;
-    spot.y = ((cursor_addr / COLS) + ovs_offset) * nss.char_height + vhalo;
+    spot.x = (cursor_addr % COLS) * nss.dims.width + hhalo;
+    spot.y = ((cursor_addr / COLS) + ovs_offset) * nss.dims.height + vhalo;
     preedit_attr = XVaCreateNestedList(0, XNSpotLocation, &spot, NULL);
     XSetICValues(ic, XNPreeditAttributes, preedit_attr, NULL);
     XFree(preedit_attr);
@@ -7833,275 +6109,10 @@ send_wmgr(const char *why, unsigned long message_type, unsigned long l0, unsigne
     XGetWindowAttributes(display, XtWindow(toplevel), &wattr);
     ret = XSendEvent(display, wattr.screen->root, False, SubstructureNotifyMask | SubstructureRedirectMask, &xev);
     if (ret == 0) {
-	vctrace(TC_UI, "%s: XSendEvent failed\n", why);
+	vtrace(TC_UI, "%s: XSendEvent failed\n", why);
     }
 }
 
-/* Initialize the dumb font cache. */
-static void
-dfc_init(void)
-{
-    char **namelist;
-    int count;
-    int i;
-    dfc_t *d, *e;
-    split_t nl_arr;
-    dfc_t *c_first = NULL;
-    dfc_t *c_last = NULL;
-    dfc_t *m_first = NULL;
-    dfc_t *m_last = NULL;
-
-    /* Get all of the font names. */
-    namelist = XListFonts(display, "*", MAX_FONTS, &count);
-    if (namelist == NULL) {
-	Error("No fonts");
-    }
-    for (i = 0; i < count; i++) {
-	if (!strncmp(namelist[i], "3270", 4)) {
-	    have_3270_fonts = true;
-	}
-
-	/* Pick apart the font names. */
-	int nf = split_name(namelist[i], nl_arr);
-	int good = true;
-
-	if ((nf == 1 && strncmp(nl_arr[0], "3270", 4)) ||
-	    (nf != XLFD_NUM_FIELDS) ||
-	    (strcasecmp(nl_arr[XLFD_SPACING], "c") &&
-	     strcasecmp(nl_arr[XLFD_SPACING], "m"))) {
-	    good = false;
-	}
-
-	/* Make sure it isn't a dup. */
-	for (e = dfc; e != NULL; e = e->next) {
-	    if (!strcasecmp(namelist[i], e->name)) {
-		break;
-	    }
-	}
-	if (e != NULL) {
-	    continue;
-	}
-
-	/* Append this entry to the cache. */
-	d = (dfc_t *)Malloc(sizeof(dfc_t));
-	d->next = NULL;
-	d->name = NewString(namelist[i]);
-	d->weight = NewString(nl_arr[XLFD_WEIGHT]);
-	d->points = atoi(nl_arr[XLFD_PIXELSIZE]);
-	d->spacing = NewString(nl_arr[XLFD_SPACING]);
-	d->charset = Asprintf("%s-%s", nl_arr[XLFD_REGISTRY], nl_arr[XLFD_ENCODING]);
-	d->good = good;
-	d->split_count = nf;
-	memcpy(&d->split, nl_arr, sizeof(split_t));
-	if (!d->spacing[0] ||
-		(!strcasecmp(d->spacing, "c") ||
-		 !strcasecmp(d->spacing, "m"))) {
-	    if (c_last) {
-		c_last->next = d;
-	    } else {
-		c_first = d;
-	    }
-	    c_last = d;
-	} else {
-	    if (m_last) {
-		m_last->next = d;
-	    } else {
-		m_first = d;
-	    }
-	    m_last = d;
-	}
-    }
-
-    if (c_first != NULL) {
-	c_last->next = m_first;
-	dfc = c_first;
-	if (m_last != NULL) {
-	    dfc_last = m_last;
-	} else {
-	    dfc_last = c_last;
-	}
-    } else {
-	dfc = m_first;
-	dfc_last = m_last;
-    }
-
-    XFreeFontNames(namelist);
-}
-
-/* Search iteratively for fonts whose names specify a given character set. */
-static const char *
-dfc_search_family(const char *charset, dfc_t **dp, void **cookie)
-{
-    dfc_t *d;
-
-    if (*cookie == NULL) {
-	d = dfc;
-    } else {
-	d = ((dfc_t *)*cookie)->next;
-	if (d == NULL) {
-	    if (dp) {
-		*dp = NULL;
-	    }
-	    *cookie = NULL;
-	    return NULL;
-	}
-    }
-    while (d != NULL) {
-	if (d->good && !strcasecmp(charset, d->charset)) {
-	    if (dp) {
-		*dp = d;
-	    }
-	    *cookie = d;
-	    return d->name;
-	}
-	d = d->next;
-    }
-    *cookie = NULL;
-    return NULL;
-}
-
-/**
- * @brief Check if a font is scalable or has variants.
- *
- * @param[in] font_name		Font name
- * @param[out] scalable		Returned true if the font is scalable
- * @param[out] vairants		Returned true if the font has variants
- */
-static void
-check_scalable_and_variants(const char *font_name, bool *scalable, bool *variants)
-{
-    /*
-     * The definition of a scalable font is that given the name returned by the
-     * FONT property, there exists a font with 0 values for PIXELSIZE, POINTSIZE
-     * and AVGWIDTH, and possibly RESX and REXY as well.
-     *
-     * This function prefers size variants over allegedly-scalable fonts, based on the
-     * observation that fonts which offer both are generally unreadable in any size
-     * except the ones explicitly enumerated.
-     *
-     * It carries this one step further for a font that is allegedly scalable and with
-     * just one size variant: it reports it as neither. (e.g., 'dec-terminal').
-     */
-
-    /* Construct the names of the possible scalable fonts. */
-    split_t res;
-    varbuf_t r1, r2;
-    char *dash = "";
-
-    split_name(font_name, res);
-    vb_init(&r1);
-    vb_init(&r2);
-    for (int i = 0; i < XLFD_NUM_FIELDS; i++) {
-	if (i == XLFD_PIXELSIZE || i == XLFD_POINTSIZE || i == XLFD_AVGWIDTH) {
-	    vb_appendf(&r1, "%s0", dash);
-	} else {
-	    vb_appendf(&r1, "%s%s", dash, res[i]);
-	}
-	if (i == XLFD_PIXELSIZE || i == XLFD_POINTSIZE || i == XLFD_RESX || i == XLFD_RESY || i == XLFD_AVGWIDTH) {
-	    vb_appendf(&r2, "%s0", dash);
-	} else {
-	    vb_appendf(&r2, "%s%s", dash, res[i]);
-	}
-	dash = "-";
-    }
-    const char *scalable_name1 = txdFree(vb_consume(&r1));
-    const char *scalable_name2 = txdFree(vb_consume(&r2));
-
-    bool see_scalable = false;
-    int variant_count = 0;
-    for (dfc_t *d = dfc; d != NULL; d = d->next) {
-	bool is_scalable = !strcasecmp(d->name, scalable_name1) || !strcasecmp(d->name, scalable_name2);
-	see_scalable |= is_scalable;
-
-	if (is_scalable) {
-	    /* A scalable font does not count as a variant. */
-	    continue;
-	}
-	if (!strcasecmp(font_name, d->name)) {
-	    variant_count++;
-	    continue;
-	}
-	bool matches = true;
-	for (int i = 0; matches && i < XLFD_NUM_FIELDS; i++) {
-	    switch (i) {
-		case XLFD_PIXELSIZE:
-		case XLFD_POINTSIZE:
-		case XLFD_RESX:
-		case XLFD_RESY:
-		case XLFD_AVGWIDTH:
-		    /* These can differ. */
-		    break;
-		default:
-		    /* These can't. */
-		    if (strcasecmp(res[i], d->split[i])) {
-			matches = false;
-		    }
-		    break;
-	    }
-	}
-	if (matches) {
-	    variant_count++;
-	}
-    }
-
-    vctrace(TC_UI, "check: %s %s scalable and has %d variant(s)", font_name,
-	    see_scalable? "is": "is not",
-	    variant_count);
-
-    *scalable = false;
-    *variants = false;
-    if (see_scalable) {
-	if (variant_count == 0) {
-	    /* There is a scalable font and no variants. Pure scalable. */
-	    *scalable = true;
-	} else if (variant_count > 1) {
-	    /* There's more than one variant, prefer the variants to the scalable font. */
-	    *variants = true;
-	}
-    } else if (variant_count > 1) {
-	/* More than one variant (the font itself and some other font). */
-	*variants = true;
-    }
-    vctrace(TC_UI, " -> %s\n", *scalable? "scalable": (*variants? "variants": "singleton"));
-}
-
-/*
- * Find a bigger or smaller variant of a font.
- * Returns the font name, or NULL.
- */
-static char *
-find_variant(const char *font_name, bool bigger)
-{
-    split_t res;
-    int psize;
-    void *d = NULL;
-    int best_psize = -1;
-    char *next_name;
-    char *best_name = NULL;
-    int p;
-
-    /* Split out the fields for this font and find its size. */
-    split_name(font_name, res);
-    psize = atoi(res[XLFD_PIXELSIZE]);
-
-    /* Find the best match. */
-    while ((next_name = find_next_variant(font_name, &d, &p)) != NULL) {
-	if (bigger) {
-	    if (p > psize && (best_psize < 0 || p < best_psize)) {
-		best_name = next_name;
-		best_psize = p;
-	    }
-	} else {
-	    if (p < psize && (best_psize < 0 || p > best_psize)) {
-		best_name = next_name;
-		best_psize = p;
-	    }
-	}
-    }
-    return best_name;
-}
-
-/* Return the window for the screen. */
 unsigned long
 screen_window_number(void)
 {
@@ -8199,6 +6210,34 @@ screen_safe_to_reconfigure(void)
 }
 
 /**
+ * @brief Compute the area for a font.
+ *
+ * @param[in,out] r		Resize font descriptor.
+ */
+void
+compute_area(struct rsfont_desc *r)
+{
+    Dimension cw, ch;   /* container_width, container_height */
+    Dimension mkw;
+
+    /* Recompute for the current screen rows/columns. */
+    cw = SCREEN_WIDTH(r->width, HHALO) + 2 + scrollbar_width;
+    mkw = min_keypad_width();
+    if (kp_placement == kp_integral && xappres.keypad_on && cw < mkw) {
+	cw = mkw;
+    }
+
+    ch = menubar_qheight(cw) + SCREEN_HEIGHT(r->height, r->descent, VHALO) + 2;
+    if (kp_placement == kp_integral && xappres.keypad_on) {
+	ch += keypad_qheight();
+    }
+
+    r->total_width = cw;
+    r->total_height = ch;
+    r->area = cw * ch;
+}
+
+/**
  * Screen module registration.
  */
 void
@@ -8218,7 +6257,6 @@ screen_register(void)
 	{ APL_MODE,		toggle_aplMode,		0 }
     };
     static action_table_t screen_actions[] = {
-	{ AnSetFont,		SetFont_action,		ACTION_KE },
 	{ AnTitle,		Title_action,		ACTION_KE },
 	{ AnWindowState,	WindowState_action,	ACTION_KE }
     };

@@ -50,3 +50,6 @@ distclean: clobber
 
 $(objdir):
 	mkdir -p $(objdir)
+
+install: all
+	$(MKIT)

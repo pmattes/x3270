@@ -252,7 +252,7 @@ oq_create_socket(const char *name, tc_t tc, socket_t socket)
     const char *errmsg;
 
     if (!net_nonblocking(socket, &errmsg)) {
-	vctrace(tc, "oq_create_socket: net_blocking: %s\n", errmsg);
+	vtrace(tc, "oq_create_socket: net_blocking: %s\n", errmsg);
     }
 #endif
 
@@ -275,10 +275,10 @@ oq_create_stdout(const char *name, tc_t tc)
 
     if (oq_enabled) {
 	if ((f = fcntl(fileno(stdout), F_GETFL, 0)) < 0) {
-	    vctrace(tc, "%s fcntl(F_GETFL): %s\n", name, strerror(errno));
+	    vtrace(tc, "%s fcntl(F_GETFL): %s\n", name, strerror(errno));
 	} else {
 	    if (fcntl(fileno(stdout), F_SETFL, f | O_NDELAY) < 0) {
-		vctrace(tc, "%s fcntl(F_SETFL): %s\n", name, strerror(errno));
+		vtrace(tc, "%s fcntl(F_SETFL): %s\n", name, strerror(errno));
 	    }
 	}
     }
@@ -326,7 +326,7 @@ write_more(iosrc_t fd _is_unused, ioid_t id)
 	}
     } FOREACH_LLIST_END(&oqs, oq, oq_t);
     if (!found) {
-	vctrace(TC_INFRA, "oq write_more: cannot find matching active oq\n");
+	vtrace(TC_INFRA, "oq write_more: cannot find matching active oq\n");
 	return;
     }
 
@@ -345,7 +345,7 @@ write_more(iosrc_t fd _is_unused, ioid_t id)
 	if (nw < 0) {
 	    const char *errmsg = socket_strerror(socket_errno());
 
-	    vctrace(oq->tc, "oq %s write_more: write failure: %s\n", oq->name, errmsg);
+	    vtrace(oq->tc, "oq %s write_more: write failure: %s\n", oq->name, errmsg);
 	    if (IS_EWOULDBLOCK(socket_errno())) {
 		nw = 0;
 	    } else {
@@ -356,7 +356,7 @@ write_more(iosrc_t fd _is_unused, ioid_t id)
 	    }
 	}
 
-	vctrace(oq->tc, "oq %s bg wrote %zd/%zu -> %zu\n", oq->name, nw, d->len, oq->cur_bytes - nw);
+	vtrace(oq->tc, "oq %s bg wrote %zd/%zu -> %zu\n", oq->name, nw, d->len, oq->cur_bytes - nw);
 	oq->cur_bytes -= nw;
 	if ((size_t)nw < d->len) {
 	    /* Short write, including 0 bytes (EWOULDBLOCK). */
@@ -370,7 +370,7 @@ write_more(iosrc_t fd _is_unused, ioid_t id)
 	Free(d);
     }
 
-    vctrace(oq->tc, "oq %s output queue empty\n", oq->name);
+    vtrace(oq->tc, "oq %s output queue empty\n", oq->name);
     RemoveOutput(oq->id);
     oq->id = NULL_IOID;
 }
@@ -461,7 +461,7 @@ oq_write(oq_t oq, const char *data, size_t len, const char **errmsg)
     /* Check for output overflow. */
     if (OQ_FINITE && oq->cur_bytes > oq_max) {
 	oq->errmsg = Asprintf("Unread output exceeded %s bytes, data lost", humanize(oq_max));
-	vctrace(oq->tc, "oq %s %s\n", oq->name, oq->errmsg);
+	vtrace(oq->tc, "oq %s %s\n", oq->name, oq->errmsg);
 	*errmsg = oq->errmsg;
 	oq->errored = true;
 	return false;
@@ -474,7 +474,7 @@ oq_write(oq_t oq, const char *data, size_t len, const char **errmsg)
 #endif /*]*/
 
     if (oq->id != NULL_IOID) {
-	vctrace(oq->tc, "oq %s pending +%zd -> %zd\n", oq->name, len, oq->cur_bytes + len);
+	vtrace(oq->tc, "oq %s pending +%zd -> %zd\n", oq->name, len, oq->cur_bytes + len);
 	oq_enq(oq, data, len);
 	return true;
     }
@@ -500,7 +500,7 @@ oq_write(oq_t oq, const char *data, size_t len, const char **errmsg)
 	}
     }
     if ((size_t)nw < len) {
-	vctrace(oq->tc, "oq %s pending %zd\n", oq->name, len - nw);
+	vtrace(oq->tc, "oq %s pending %zd\n", oq->name, len - nw);
 	oq_enq(oq, data + nw, len - nw);
     }
     return true;
@@ -675,7 +675,7 @@ oq_enq_stdout(oq_t oq, const char *buf, size_t len, const char **errmsg)
      * output operation.
      */
     if (len_before > 0) {
-	vctrace(oq->tc, "oq %s pending +%zd -> %zd\n", oq->name, len, len_after);
+	vtrace(oq->tc, "oq %s pending +%zd -> %zd\n", oq->name, len, len_after);
     }
 
     return true;

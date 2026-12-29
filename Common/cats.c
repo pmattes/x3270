@@ -36,15 +36,17 @@
 #include "trace.h"
 
 const char *cats[NUM_TC] = {
+    "data",
+    "dns",
     "ft",
     "httpd",
     "infra",
+    "keymap",
     "kybd",
     "print",
     "proxy",
     "sched",
     "script",
-    "dns",
     "socket",
     "task",
     "telnet",

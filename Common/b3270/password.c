@@ -79,7 +79,7 @@ static void
 password_data(task_cbh handle, const char *buf, size_t len, bool success)
 {
     if (handle != (tcb_t *)&password_cb) {
-	vctrace(TC_UI, "password_data: no match\n");
+	vtrace(TC_UI, "password_data: no match\n");
 	return;
     }
 
@@ -110,14 +110,14 @@ static bool
 password_done(task_cbh handle, bool success, bool abort)
 {
     if (handle != (tcb_t *)&password_cb) {
-	vctrace(TC_UI, "password_data: no match\n");
+	vtrace(TC_UI, "password_data: no match\n");
 	return true;
     }
 
     if (success) {
 	net_password_continue(password_result);
     } else {
-	vctrace(TC_UI, "Password command failed%s%s\n",
+	vtrace(TC_UI, "Password command failed%s%s\n",
 		password_result? ": ": "",
 		password_result? password_result: "");
 	AddTimeOut(1, password_error);

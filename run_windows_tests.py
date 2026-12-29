@@ -3,8 +3,8 @@
 
 import os
 import os.path
+from subprocess import run
 import sys
-import unittest
 import glob
 
 # Check the platform.
@@ -43,7 +43,7 @@ elif len(args) > 0:
 # Run Makefile/gcc-based tests.
 def run_gcc_tests():
     # Build the code.
-    if build and os.system('make') != 0:
+    if build and run(['make']).returncode != 0:
         exit(1)
 
     # Set the path.
@@ -62,20 +62,21 @@ def run_gcc_tests():
         # Run the library tests.
         if 'lib' in dirs:
             dirs.remove('lib')
-            if os.system('make -f Makefile.windows lib-test') != 0:
+            if run(['make', '-f', 'Makefile.windows', 'lib-test']).returncode != 0:
                 exit(1)
 
         cmd = sys.executable + ' -m unittest ' + verbose_flag + ' ' + ' '.join([' '.join(glob.glob(dir + '\\Test\\test*.py')) for dir in dirs])
 
     # Run the tests.
-    os.system(cmd)
+    if run(cmd, shell=True).returncode != 0:
+        exit(1)
 
 # Run Visual Studio tests.
 def run_vs_tests():
 
     # Build the code.
     os.chdir('VisualStudio')
-    if build and os.system('msbuild /p:Configuration=Debug /p:Platform=x64') != 0:
+    if build and run(['msbuild', '/p:Configuration=Debug', '/p:Platform=x64']).returncode != 0:
         exit(1)
     os.chdir('..')
 
@@ -85,7 +86,7 @@ def run_vs_tests():
         for test in ['base64', 'bind_opts', 'json', 'utf8']:
             if verbose:
                 print(test + '_test')
-            if os.system(f'VisualStudio\\x64\\Debug\\{test}_test.exe') !=0:
+            if run([f'VisualStudio\\x64\\Debug\\{test}_test.exe']).returncode != 0:
                 exit(1)
 
     # Run the emulator tests.
@@ -94,7 +95,8 @@ def run_vs_tests():
         cmd = 'python3 -m unittest ' + verbose_flag + ' ' + single
     else:
         cmd = 'python3 -m unittest ' + verbose_flag + ' ' + ' '.join([' '.join(glob.glob(dir + '\\Test\\test*.py')) for dir in dirs])
-    os.system(cmd)
+    if run(cmd, shell=True).returncode != 0:
+        exit(1)
 
 # Guess whether we are supposed to build/run with VS or gcc.
 if 'DevEnvDir' in os.environ:

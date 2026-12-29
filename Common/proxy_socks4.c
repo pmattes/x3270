@@ -105,7 +105,7 @@ send_request(socket_t fd)
 	strcpy(s, ps.host);
 	s += strlen(ps.host) + 1;
 
-	vctrace(TC_PROXY, "SOCKS4: version 4 connect port %u address 0.0.0.1 user '%s' host '%s'\n",
+	vtrace(TC_PROXY, "SOCKS4: version 4 connect port %u address 0.0.0.1 user '%s' host '%s'\n",
 		ps.port, ruser, ps.host);
 	trace_netdata('>', (unsigned char *)sbuf, s - sbuf);
 
@@ -128,7 +128,7 @@ send_request(socket_t fd)
 	strcpy(s, ruser);
 	s += strlen(ruser) + 1;
 
-	vctrace(TC_PROXY, "SOCKS4: xmit version 4 connect port %u address %s user '%s'\n",
+	vtrace(TC_PROXY, "SOCKS4: xmit version 4 connect port %u address %s user '%s'\n",
 		ps.port, inet_ntoa(ps.ha.sin.sin_addr), ruser);
 	trace_netdata('>', (unsigned char *)sbuf, s - sbuf);
 
@@ -151,12 +151,12 @@ rp_done(rp_t rp, void *context, bool success, const char *errmsg)
 	ps.ha_len = rp_ha_len(rp, 0);
 	memcpy(&ps.ha, rp_haddr(rp, 0), ps.ha_len);
 	if (ps.ha.sa.sa_family != AF_INET) {
-	    vctrace(TC_PROXY, "SOCKS4: %s resolves to IPv6, switching to SOCKS4A\n", ps.host);
+	    vtrace(TC_PROXY, "SOCKS4: %s resolves to IPv6, switching to SOCKS4A\n", ps.host);
 	    ps.use_4a = true;
 	}
     } else {
 	/* Failed, switch to 4A. */
-        vctrace(TC_PROXY, "SOCKS4: %s %s, switching to SOCKS4A\n", ps.host, errmsg);
+        vtrace(TC_PROXY, "SOCKS4: %s %s, switching to SOCKS4A\n", ps.host, errmsg);
 	ps.use_4a = true;
     }
 
@@ -209,7 +209,7 @@ proxy_socks4(socket_t fd, const char *user, const char *host,
 
 	    result = rp_resolve(ps.rp, host, NULL, PF_UNSPEC, &errmsg);
 	    if (result == RP_FAIL) {
-		vctrace(TC_PROXY, "SOCKS4 proxy: %s: %s, switching to SOCKS4A\n", host, errmsg);
+		vtrace(TC_PROXY, "SOCKS4 proxy: %s: %s, switching to SOCKS4A\n", host, errmsg);
 		ps.use_4a = true;
 		/* and continue */
 	    } else if (result == RP_PENDING) {
@@ -219,7 +219,7 @@ proxy_socks4(socket_t fd, const char *user, const char *host,
 		ps.ha_len = rp_ha_len(ps.rp, 0);
 		memcpy(&ps.ha, rp_haddr(ps.rp, 0), ps.ha_len);
 		if (ps.ha.sa.sa_family != AF_INET) {
-		    vctrace(TC_PROXY, "SOCKS4 proxy: %s resolves to IPv6, switching to SOCKS4A\n", host);
+		    vtrace(TC_PROXY, "SOCKS4 proxy: %s resolves to IPv6, switching to SOCKS4A\n", host);
 		    ps.use_4a = true;
 		}
 	    }
@@ -269,10 +269,10 @@ proxy_socks4_continue(socket_t fd)
 	unsigned short rport = (ps.rbuf[2] << 8) | ps.rbuf[3];
 
 	memcpy(&a, &ps.rbuf[4], 4);
-	vctrace(TC_PROXY, "SOCKS4: recv status 0x%02x port %u address %s\n",
+	vtrace(TC_PROXY, "SOCKS4: recv status 0x%02x port %u address %s\n",
 		ps.rbuf[1], rport, inet_ntoa(a));
     } else {
-	vctrace(TC_PROXY, "SOCKS4: recv status 0x%02x\n", ps.rbuf[1]);
+	vtrace(TC_PROXY, "SOCKS4: recv status 0x%02x\n", ps.rbuf[1]);
     }
 
     switch (ps.rbuf[1]) {

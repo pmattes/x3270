@@ -28,7 +28,8 @@
 # x3270 code page change test
 
 import os
-from subprocess import Popen, DEVNULL
+import shutil
+from subprocess import run, Popen, DEVNULL
 import tempfile
 import time
 import unittest
@@ -37,7 +38,7 @@ from Common.Test.cti import *
 import x3270.Test.vfb as vfb
 
 @unittest.skipUnless(vfb.server_test(), vfb.no_server)
-@unittest.skipIf(os.system('import -h 2>/dev/null') != 256, 'ImageMagick needed for tests')
+@unittest.skipUnless(shutil.which('import'), 'ImageMagick needed for tests')
 @requests_timeout
 class TestX3270CpChange(cti):
 
@@ -62,7 +63,7 @@ class TestX3270CpChange(cti):
             # Dump the window contents.
             (handle, name1) = tempfile.mkstemp(suffix='.bmp')
             os.close(handle)
-            self.assertEqual(0, os.system(f'import -display {v.Display} -window {wid} "{name1}"'))
+            self.assertEqual(0, run(['import', '-display', v.Display, '-window', wid, name1]).returncode)
 
             # Change the code page.
             r = self.get(f'http://127.0.0.1:{x3270_port}/3270/rest/json/Set(codepage,cp275)')
@@ -71,14 +72,14 @@ class TestX3270CpChange(cti):
             # Dump the window contents again.
             (handle, name2) = tempfile.mkstemp(suffix='.bmp')
             os.close(handle)
-            self.assertEqual(0, os.system(f'import -display {v.Display} -window {wid} "{name2}"'))
+            self.assertEqual(0, run(['import', '-display', v.Display, '-window', wid, name2]).returncode)
 
             # Wait for the process to exit.
             self.get(f'http://127.0.0.1:{x3270_port}/3270/rest/json/Quit()')
             self.vgwait(x3270)
 
         # Make sure the images match.
-        self.assertEqual(0, os.system(f'cmp {name1} {name2}'))
+        self.assertEqual(0, run(['cmp', name1, name2]).returncode)
         os.unlink(name1)
         os.unlink(name2)
 

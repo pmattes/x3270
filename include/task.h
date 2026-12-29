@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1995-2025 Paul Mattes.
+ * Copyright (c) 1995-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -49,10 +49,10 @@ void connect_error(const char *fmt, ...) printflike(1, 2);
 void connect_errno(int e, const char *fmt, ...) printflike(2, 3);
 void macros_init(void);
 void ps_set(char *s, bool is_hex, bool force_utf8);
-void push_keymap_action(char *);
-void push_keypad_action(char *);
-void push_macro(char *);
-void push_stack_macro(char *);
+void push_keymap_action(const char *);
+void push_keypad_action(const char *);
+void push_macro(const char *);
+void push_stack_macro(const char *);
 bool task_active(void);
 bool task_can_kbwait(void);
 void task_connect_wait(void);

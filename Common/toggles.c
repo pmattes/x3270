@@ -704,7 +704,7 @@ toggle_connect_change(bool mode _is_unused)
 	return;
     }
 
-    vtrace("toggle_connect_change: applying pending Set() operations\n");
+    vtrace(TC_INFRA, "toggle_connect_change: applying pending Set() operations\n");
 
     /* Clear the 'processed' flags. */
     for (set = disconnect_sets; set != NULL; set = set->next) {
@@ -775,7 +775,7 @@ toggle_connect_change(bool mode _is_unused)
 	assert(argc > 0);
 	argv[argc] = NULL;
 	if (!Set_action(ia, argc, (const char **)argv)) {
-	    vtrace("toggle_connect_change: Unexpected failure from Set()\n");
+	    vtrace(TC_INFRA, "toggle_connect_change: Unexpected failure from Set()\n");
 	}
 
 	/* Free argv. */

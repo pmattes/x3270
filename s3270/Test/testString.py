@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Copyright (c) 2021-2025 Paul Mattes.
+# Copyright (c) 2021-2026 Paul Mattes.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -171,7 +171,7 @@ class TestS3270String(cti):
         p.disconnect()
 
     # Verify that a String() action that causes a disconnect succeeds.
-    def s3270_string_disconnect(self, extra=False):
+    def s3270_string_disconnect(self) -> None:
 
         pport, socket = unused_port()
         with playback(self, 's3270/Test/target.trc', pport) as p:
@@ -192,12 +192,8 @@ class TestS3270String(cti):
             t.start()
 
             # Send 'quit\n' to the host, plus optionally more.
-            quit_string = 'quit\\nfoo' if extra else 'quit\\n'
-            r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/String({quit_string})')
-            if extra:
-                self.assertFalse(r.ok)
-            else:
-                self.assertTrue(r.ok)
+            r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/String(quit\\n)')
+            self.assertTrue(r.ok)
 
         t.join()
 
@@ -205,10 +201,24 @@ class TestS3270String(cti):
         self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Quit()')
         self.vgwait(s3270)
 
-    def test_x3270_string_disconnect_success(self):
+    def test_s3270_string_disconnect_success(self):
         self.s3270_string_disconnect()
-    def test_x3270_string_disconnect_fail(self):
-        self.s3270_string_disconnect(extra=True)
+
+    def test_s3270_string_not_connected(self):
+        # Start s3270.
+        sport, socket = unused_port()
+        s3270 = Popen(vgwrap(['s3270', '-httpd', str(sport)]), stdin=DEVNULL, stdout=DEVNULL)
+        self.children.append(s3270)
+        self.check_listen(sport)
+        socket.close()
+
+        # Attempt to send a String() action without a connection, which should succeed but have no effect.
+        r = self.get(f'http://127.0.0.1:{sport}/3270/rest/json/String(foo)')
+        self.assertTrue(r.ok)
+
+        # Wait for the processes to exit.
+        self.get(f'http://127.0.0.1:{sport}/3270/rest/json/Quit()')
+        self.vgwait(s3270)
 
 if __name__ == '__main__':
     unittest.main()

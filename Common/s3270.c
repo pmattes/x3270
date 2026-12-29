@@ -363,10 +363,10 @@ s3270_done(task_cbh handle, bool success, bool abort)
 {
     /* This is used only for the command-line Connect() action, so simply exit if it fails. */
     if (!success || abort) {
-	vctrace(TC_UI, "Command-line " AnConnect "() action %s, exiting\n", abort? "aborted": "failed")
+	vtrace(TC_UI, "Command-line " AnConnect "() action %s, exiting\n", abort? "aborted": "failed")
 	x3270_exit(1);
     } else {
-	vctrace(TC_UI, "Command-line " AnConnect "() action succeeded\n");
+	vtrace(TC_UI, "Command-line " AnConnect "() action succeeded\n");
 	ready_for_input();
     }
     return true;

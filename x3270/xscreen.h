@@ -36,6 +36,8 @@
  *		Screen definitions for x3270.
  */
 
+#include "font_private.h"
+
 #define fCHAR_WIDTH(f)	((f)->max_bounds.width)
 #define fCHAR_HEIGHT(f)	((f)->ascent + (f)->descent)
 
@@ -47,10 +49,10 @@
 #define cwCOL_TO_X(col, cw, _hhalo)	(((col) * (cw)) + _hhalo)
 #define chROW_TO_Y(row, ch, _vhalo)	(((row)+1) * (ch) + _vhalo)
 
-#define ssX_TO_COL(x_pos) 	cwX_TO_COL(x_pos, ss->char_width)
-#define ssY_TO_ROW(y_pos) 	chY_TO_ROW(y_pos, ss->char_height)
-#define ssCOL_TO_X(col)		cwCOL_TO_X(col, ss->char_width, hhalo)
-#define ssROW_TO_Y(row)		chROW_TO_Y(row, ss->char_height, vhalo)
+#define ssX_TO_COL(x_pos) 	cwX_TO_COL(x_pos, ss->dims.width)
+#define ssY_TO_ROW(y_pos) 	chY_TO_ROW(y_pos, ss->dims.height)
+#define ssCOL_TO_X(col)		cwCOL_TO_X(col, ss->dims.width, hhalo)
+#define ssROW_TO_Y(row)		chROW_TO_Y(row, ss->dims.height, vhalo)
 
 #define X_TO_COL(x_pos) 	cwX_TO_COL(x_pos, *char_width)
 #define Y_TO_ROW(y_pos) 	chY_TO_ROW(y_pos, *char_height)
@@ -107,7 +109,6 @@ extern Widget	 *screen;
 
 extern bool efont_changed;
 extern char *efont_charset;
-extern bool efont_matches;
 extern Pixmap x3270_icon;
 extern Dimension main_width;
 extern bool model_changed;
@@ -156,7 +157,7 @@ unsigned screen_get_scale(void);
 GC screen_invgc(int color);
 void screen_m3279(bool m3279);
 void screen_newcodepage(const char *cpname);
-void screen_newfont(const char *fontname, bool do_popup, bool is_cs);
+bool screen_newfont(const char *fontname, bool do_popup, bool is_cs);
 void screen_newscheme(char *s);
 bool screen_obscured(void);
 void screen_preinit(void);
@@ -203,3 +204,4 @@ extern void scale_reinit(unsigned scale_percent, sr_cause_t cause);
 enum sc_result { SC_INVALID = -1, SC_PERCENT, SC_MULTIPLIER };
 enum sc_result scale_to_percent(const char *s, unsigned *percent, unsigned *dpi, bool *clamped);
 
+void compute_area(struct rsfont_desc *r);

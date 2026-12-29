@@ -415,7 +415,7 @@ dialog_lose_sel(Widget w, Atom *selection)
     int i;
 
     a = XGetAtomName(display, *selection);
-    vctrace(TC_UI, "dialog lose_sel %s\n", a);
+    vtrace(TC_UI, "dialog lose_sel %s\n", a);
     XFree(a);
     for (i = 0; i < NS; i++) {
 	if (own_sel[i].atom != None && own_sel[i].atom == *selection) {
@@ -494,11 +494,11 @@ dialog_own_sels(Widget w, Time t, String *parms, Cardinal *num_parms,
 	    own_sel[j].buffer[block->length] = '\0';
 	    own_sel[j].time = t;
 	    a = XGetAtomName(display, sel);
-	    vctrace(TC_UI, "dialog own_sel %s %lu\n", a, (unsigned long)t);
+	    vtrace(TC_UI, "dialog own_sel %s %lu\n", a, (unsigned long)t);
 	    XFree(a);
 	} else {
 	    a = XGetAtomName(display, sel);
-	    vctrace(TC_UI, "Could not get selection %s\n", a);
+	    vtrace(TC_UI, "Could not get selection %s\n", a);
 	    XFree(a);
 	    if (already_own) {
 		XtFree(own_sel[j].buffer);

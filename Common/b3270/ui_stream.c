@@ -214,14 +214,14 @@ uprintf(const char *fmt, ...)
 	while (*t) {
 	    char *newline = strchr(t, '\n');
 
-	    vctrace(TC_UI, "> %s\n", sncatv(t, (newline - t) + 1));
+	    vtrace(TC_UI, "> %s\n", sncatv(t, (newline - t) + 1));
 	    t = newline + 1;
 	}
 	Replace(pending_trace, NULL);
     }
 
     if (!write_success) {
-	vctrace(TC_UI, "Write failure: %s\n", errmsg);
+	vtrace(TC_UI, "Write failure: %s\n", errmsg);
     }
 }
 
@@ -1526,7 +1526,7 @@ ui_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	xs_error("UI read error: %s\n", strerror(errno));
     }
     if (nr == 0) {
-	vctrace(TC_UI, "UI input EOF, exiting\n");
+	vtrace(TC_UI, "UI input EOF, exiting\n");
 	if (uix.input_nest) {
 	    ui_leaf(IndUiError,
 		    AttrFatal, AT_BOOLEAN, false,
@@ -1553,7 +1553,7 @@ ui_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 		chunk_start++;
 	    } else if (*s == '\n') {
 		if (chunk_len) {
-		    vctrace(TC_UI, "< %s\n", sncatv(chunk_start, chunk_len));
+		    vtrace(TC_UI, "< %s\n", sncatv(chunk_start, chunk_len));
 		}
 		chunk_start = s + 1;
 		chunk_len = 0;
@@ -1564,7 +1564,7 @@ ui_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	    nrd--;
 	}
 	if (chunk_len) {
-	    vctrace(TC_UI, "< %s\n", sncatv(chunk_start, chunk_len));
+	    vtrace(TC_UI, "< %s\n", sncatv(chunk_start, chunk_len));
 	}
     }
 
@@ -1785,7 +1785,7 @@ ui_io_init(void)
 	}
 	Free(sa);
 
-	vctrace(TC_UI, "Callback: connected to %s\n", appres.scripting.callback);
+	vtrace(TC_UI, "Callback: connected to %s\n", appres.scripting.callback);
     }
 
     if (XML_MODE) {

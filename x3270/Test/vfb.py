@@ -62,7 +62,8 @@ class Xvfb:
         server.wait()
         return fp
 
-    def __init__(self, cti: cti.cti, need_fonts = False, need_wm = False):
+    def __init__(self, cti: cti.cti, need_fonts = False, need_wm = False,
+                 extra_font_dir = None):
         self.cti = cti
         self.Display = None
         self.home_object = tempfile.TemporaryDirectory()
@@ -90,18 +91,15 @@ class Xvfb:
             self.Display = os.environ['DISPLAY']
             if need_fonts:
                 if not self.obj_dir in self.get_fp(self.Display):
-                    cti.assertEqual(0, os.system(f'xset fp+ {self.obj_dir}'))
-                    cti.assertEqual(0, os.system(f'xset fp rehash'))
+                    cti.assertEqual(0, run(['xset', 'fp+', self.obj_dir], check=False).returncode)
+                    cti.assertEqual(0, run(['xset', 'fp', 'rehash'], check=False).returncode)
                     self.added_font = True
             return
 
         # Find a free port.
         found = False
         for port in range(2, 11):
-            try:
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                    s.connect(('127.0.0.1', 6000 + port))
-            except:
+            if run(['xlsclients', '-display', f':{port}'], check=False, stdout=DEVNULL, stderr=DEVNULL).returncode != 0:
                 found = True
                 break
         cti.assertTrue(found, 'Could not find free display port')
@@ -115,6 +113,8 @@ class Xvfb:
         # once just to do that.
         if need_fonts:
             fp = self.default_Xvfb_fp(port, cti) + ',' + self.obj_dir
+            if extra_font_dir is not None:
+                fp += ',' + extra_font_dir
             fp_arg = ['-fp', fp]
         else:
             fp_arg = []
@@ -149,8 +149,8 @@ class Xvfb:
             self.wm = None
         self.home_object.cleanup()
         if self.added_font:
-            self.cti.assertEqual(0, os.system(f'xset fp- {self.obj_dir}'))
-            self.cti.assertEqual(0, os.system(f'xset fp rehash'))
+            self.cti.assertEqual(0, run(['xset', 'fp-', self.obj_dir]).returncode)
+            self.cti.assertEqual(0, run(['xset', 'fp', 'rehash']).returncode)
             self.added_font = False
 
     def __del__(self):

@@ -360,25 +360,22 @@ stsname(task_t *s)
 static void
 trace_task_output(task_t *s, const char *fmt, ...)
 {
-    va_list args;
-    char *msgbuf;
-    char *st;
-    char *m;
-    char c;
 
-    if (!toggled(TRACING)) {
+    if (!trace_enabled(TC_TASK)) {
 	return;
     }
 
+    va_list args;
     va_start(args, fmt);
-    msgbuf = Vasprintf(fmt, args);
+    char *msgbuf = Vasprintf(fmt, args);
     va_end(args);
 
-    m = msgbuf;
-    st = msgbuf;
+    char *m = msgbuf;
+    char *st = msgbuf;
+    char c;
     while ((c = *st++)) {
 	if (c == '\n') {
-	    vctrace(TC_TASK, "Output for " TASK_NAME_FMT ": '%.*s'\n", TASK_sNAME(s),
+	    vtrace(TC_TASK, "Output for " TASK_NAME_FMT ": '%.*s'\n", TASK_sNAME(s),
 		    (int)((st - 1) - m), m);
 	    m = st;
 	    continue;
@@ -674,7 +671,7 @@ static void
 task_set_state(task_t *s, enum task_state state, const char *why)
 {
     if (s->state != state) {
-	vctrace(TC_TASK, TASK_NAME_FMT " %s -> %s (%s)\n", TASK_sNAME(s),
+	vtrace(TC_TASK, TASK_NAME_FMT " %s -> %s (%s)\n", TASK_sNAME(s),
 		task_state_name[s->state],
 		task_state_name[state],
 		why);
@@ -693,7 +690,7 @@ task_set_state(task_t *s, enum task_state state, const char *why)
 static void
 task_set_match(task_t *s, int baddr, const char *string, bool force_utf8)
 {
-    vctrace(TC_TASK, TASK_NAME_FMT " wait @%d%s\n", TASK_sNAME(s),
+    vtrace(TC_TASK, TASK_NAME_FMT " wait @%d%s\n", TASK_sNAME(s),
 	    baddr, (string != NULL)? txAsprintf(" '%s'", string): "");
     s->match.baddr = baddr;
     s->match.string = NewString(string);
@@ -825,7 +822,7 @@ task_pop(void)
     unsigned long msec;
     struct timeval t1;
 
-    vctrace(TC_TASK, TASK_NAME_FMT " complete, %s\n", TASK_NAME,
+    vtrace(TC_TASK, TASK_NAME_FMT " complete, %s\n", TASK_NAME,
 	    current_task->success? "success": "failure");
 
     /*
@@ -852,7 +849,7 @@ task_pop(void)
 	taskq_t *q = current_task->taskq;
 
 	assert(q != NULL);
-	vctrace(TC_TASK, "CB(%s)[#%u] complete\n", q->name, q->index);
+	vtrace(TC_TASK, "CB(%s)[#%u] complete\n", q->name, q->index);
 
 	/* Do not delete the taskq yet -- someone might be walking it. */
 	q->top = NULL;
@@ -1408,9 +1405,6 @@ execute_command_backend(enum iaction cause, action_elt_t *entry,
 	stat = false;
     }
 
-    /* Check for trace file rollover. */
-    trace_rollover_check();
-
     return stat;
 }
 
@@ -1558,7 +1552,7 @@ run_macro(void)
     bool es;
     bool fatal = false;
 
-    vctrace(TC_TASK, TASK_NAME_FMT " running\n", TASK_NAME);
+    vtrace(TC_TASK, TASK_NAME_FMT " running\n", TASK_NAME);
 
     /*
      * Keep executing commands off the line until one pauses or
@@ -1576,7 +1570,7 @@ run_macro(void)
 	 * Check for command failure.
 	 */
 	if (!s->success) {
-	    vctrace(TC_TASK, TASK_NAME_FMT " failed\n", TASK_NAME);
+	    vtrace(TC_TASK, TASK_NAME_FMT " failed\n", TASK_NAME);
 
 	    /* Propagate it. */
 	    if (s->next != NULL) {
@@ -1586,7 +1580,7 @@ run_macro(void)
 	}
 
 	task_set_state(s, TS_RUNNING, "executing");
-	vctrace(TC_TASK, TASK_NAME_FMT " '%s'\n", TASK_NAME,
+	vtrace(TC_TASK, TASK_NAME_FMT " '%s'\n", TASK_NAME,
 		scatv((a != NULL)? a: (*s->macro.cmd_next)->action));
 	s->success = true;
 
@@ -1618,7 +1612,7 @@ run_macro(void)
 
 	/* Macro could not execute.  Abort it. */
 	if (!es) {
-	    vctrace(TC_TASK, TASK_NAME_FMT " error\n", TASK_NAME);
+	    vtrace(TC_TASK, TASK_NAME_FMT " error\n", TASK_NAME);
 
 	    /* Propagate it. */
 	    s->success = false;
@@ -1640,7 +1634,7 @@ run_macro(void)
 		!(((old_kybdlock ^ kybdlock) & KL_FT) && is_nonblocking_connect(s->next))) {
 	    task_set_state(s, TS_KBWAIT, "keyboard locked");
 	    if ((old_kybdlock ^ kybdlock) & KL_FT) {
-		vctrace(TC_TASK, TASK_NAME_FMT " setting is_ft\n", TASK_sNAME(s));
+		vtrace(TC_TASK, TASK_NAME_FMT " setting is_ft\n", TASK_sNAME(s));
 		s->is_ft = true;
 	    }
 	}
@@ -1708,7 +1702,7 @@ push_xmacro(enum task_type type, const char *st, size_t len, bool is_ui)
 
 /* Push a macro on the stack. */
 void
-push_stack_macro(char *s)
+push_stack_macro(const char *s)
 {
     push_xmacro(ST_MACRO, s, strlen(s), false);
 }
@@ -1768,7 +1762,7 @@ push_cb_backend(const char *buf, size_t len, cmd_t **cmds, const tcb_t *cb,
 	q->output_wait_needed = find_owait(cb);
 	LLIST_APPEND(&q->llist, taskq);
 	name = q->unique_name = Asprintf("CB(%s)[#%u]", q->name, q->index);
-	vctrace(TC_TASK, "%s started%s\n", name, q->output_wait_needed? " (owait)": "");
+	vtrace(TC_TASK, "%s started%s\n", name, q->output_wait_needed? " (owait)": "");
     } else {
 	q = current_task->taskq;
     }
@@ -1979,7 +1973,7 @@ task_disconnect_abort(task_t *s)
 {
     task_t *t = s;
 
-    vctrace(TC_TASK, "Canceling " TASK_NAME_FMT "\n", TASK_sNAME(s));
+    vtrace(TC_TASK, "Canceling " TASK_NAME_FMT "\n", TASK_sNAME(s));
 
     while (t != NULL && t->type != ST_CB) {
 	t = t->next;
@@ -2249,7 +2243,7 @@ run_taskq(void)
 		return any;
 	    } else {
 		if (current_task->is_ft) {
-		    vctrace(TC_TASK, TASK_NAME_FMT " clearing is_ft\n", TASK_NAME);
+		    vtrace(TC_TASK, TASK_NAME_FMT " clearing is_ft\n", TASK_NAME);
 		}
 		current_task->is_ft = false;
 	    }
@@ -3192,10 +3186,10 @@ call_run(task_t *s)
 {
     bool success;
 
-    vctrace(TC_TASK, "Running " TASK_NAME_FMT "\n", TASK_NAME);
+    vtrace(TC_TASK, "Running " TASK_NAME_FMT "\n", TASK_NAME);
     if ((*current_task->cbx.cb->run)(current_task->cbx.handle, &success)) {
 	/* CB is complete. */
-	vctrace(TC_TASK, TASK_NAME_FMT " is complete, %s\n", TASK_NAME,
+	vtrace(TC_TASK, TASK_NAME_FMT " is complete, %s\n", TASK_NAME,
 		success? "success": "failure");
 	current_task->success = success;
 	if (current_task->next) {
@@ -3217,7 +3211,7 @@ task_done(bool success)
 
     assert(current_task->type == ST_CB);
 
-    vctrace(TC_TASK, TASK_NAME_FMT " child task done, %s\n", TASK_NAME,
+    vtrace(TC_TASK, TASK_NAME_FMT " child task done, %s\n", TASK_NAME,
 	    success? "success": "failure");
 
     /* Tell the callback its child is done. */
@@ -3748,7 +3742,7 @@ pause_timed_out(ioid_t id)
     } FOREACH_LLIST_END(&taskq, q, taskq_t *);
 
     if (!found) {
-	vtrace("pause_timed_out: no match\n");
+	vtrace(TC_TASK, "pause_timed_out: no match\n");
 	return;
     }
 
@@ -4107,7 +4101,7 @@ expect_timed_out(ioid_t id)
     } FOREACH_LLIST_END(&taskq, q, taskq_t *);
 
     if (!found) {
-	vtrace("expect_timed_out: no match\n");
+	vtrace(TC_TASK, "expect_timed_out: no match\n");
 	return;
     }
 
@@ -4146,7 +4140,7 @@ wait_timed_out(ioid_t id)
     } FOREACH_LLIST_END(&taskq, q, taskq_t *);
 
     if (!found) {
-	vtrace("wait_timed_out: no match\n");
+	vtrace(TC_TASK, "wait_timed_out: no match\n");
 	return;
     }
 
@@ -4287,19 +4281,19 @@ abortq(taskq_t *q)
 
 	/* Don't abort a peer script. */
 	if (s->type == ST_CB && (s->cbx.cb->flags & CB_PEER)) {
-	    vctrace(TC_TASK, "Abort skipping peer\n");
+	    vtrace(TC_TASK, "Abort skipping peer\n");
 	    continue;
 	}
 
 	/* Abort the cb. */
 	if (s->type == ST_CB) {
-	    vctrace(TC_TASK, "Canceling " TASK_NAME_FMT "\n", TASK_sNAME(s));
+	    vtrace(TC_TASK, "Canceling " TASK_NAME_FMT "\n", TASK_sNAME(s));
 	    task_result(s, "Canceled", false);
 	    (*s->cbx.cb->done)(s->cbx.handle, true, true);
 	}
 
 	/* Free the task -- this is not a pop */
-	vctrace(TC_TASK, "Freeing " TASK_NAME_FMT "\n", TASK_sNAME(s));
+	vtrace(TC_TASK, "Freeing " TASK_NAME_FMT "\n", TASK_sNAME(s));
 	free_task(s);
 
 	/* Take it out of the taskq. */
@@ -4325,7 +4319,7 @@ abort_script_by_cb(const char *cb_name)
     /* child_ignore_output(); */ /* Needed? */
 #endif /*]*/
 
-    vctrace(TC_TASK, "Canceling all pending scripts for %s\n", cb_name);
+    vtrace(TC_TASK, "Canceling all pending scripts for %s\n", cb_name);
 
     FOREACH_LLIST(&taskq, q, taskq_t *) {
 	if (!strcmp(cb_name, q->cb->shortname)) {
@@ -4350,7 +4344,7 @@ abort_queue(const char *unique_name)
     /* child_ignore_output(); */ /* Needed? */
 #endif /*]*/
 
-    vctrace(TC_TASK, "Canceling all pending scripts for %s\n", unique_name);
+    vtrace(TC_TASK, "Canceling all pending scripts for %s\n", unique_name);
 
     FOREACH_LLIST(&taskq, q, taskq_t *) {
 	if (!strcmp(unique_name, q->unique_name)) {
@@ -4373,7 +4367,7 @@ abort_script(void)
     child_ignore_output();
 #endif /*]*/
 
-    vctrace(TC_TASK, "Canceling all pending scripts\n");
+    vtrace(TC_TASK, "Canceling all pending scripts\n");
 
     /*
      * - Call the kill callbacks for every cb.
@@ -4389,19 +4383,19 @@ abort_script(void)
 
 	    /* Don't abort a peer script. */
 	    if (s->type == ST_CB && (s->cbx.cb->flags & CB_PEER)) {
-		vctrace(TC_TASK, "Abort skipping peer\n");
+		vtrace(TC_TASK, "Abort skipping peer\n");
 		continue;
 	    }
 
 	    /* Abort the cb. */
 	    if (s->type == ST_CB) {
-		vctrace(TC_TASK, "Canceling " TASK_NAME_FMT "\n", TASK_sNAME(s));
+		vtrace(TC_TASK, "Canceling " TASK_NAME_FMT "\n", TASK_sNAME(s));
 		task_result(s, "Canceled", false);
 		(*s->cbx.cb->done)(s->cbx.handle, true, true);
 	    }
 
 	    /* Free the task -- this is not a pop */
-	    vctrace(TC_TASK, "Freeing " TASK_NAME_FMT "\n", TASK_sNAME(s));
+	    vtrace(TC_TASK, "Freeing " TASK_NAME_FMT "\n", TASK_sNAME(s));
 	    free_task(s);
 
 	    /* Take it out of the taskq. */
@@ -4582,7 +4576,7 @@ wrong_cookie_timeout(ioid_t id)
     } FOREACH_LLIST_END(&taskq, q, taskq_t *);
 
     if (!found) {
-	vtrace("cookie_timed_out: no match\n");
+	vtrace(TC_TASK, "cookie_timed_out: no match\n");
 	return;
     }
 
@@ -4881,7 +4875,7 @@ sample_continue_input(void *handle, const char *text)
 {
     sample_per_type_t *state = (sample_per_type_t *)handle;
 
-    vtrace("Continuing RequestInput\n");
+    vtrace(TC_TASK, "Continuing RequestInput\n");
     action_output("You said '%s'", text);
 
     /* Remember for next time. */
@@ -4899,7 +4893,7 @@ sample_abort_input(void *handle)
 {
     sample_per_type_t *state = (sample_per_type_t *)handle;
 
-    vtrace("Canceling RequestInput\n");
+    vtrace(TC_TASK, "Canceling RequestInput\n");
     if (state != NULL) {
 	Replace(state->previous, NewString("[canceled]"));
     }
@@ -4911,7 +4905,7 @@ sample_abort_session(void *handle)
 {
     sample_per_type_t *state = (sample_per_type_t *)handle;
 
-    vtrace("Canceling input request session\n");
+    vtrace(TC_TASK, "Canceling input request session\n");
     if (state != NULL) {
 	Replace(state->previous, NULL);
 	Free(state);

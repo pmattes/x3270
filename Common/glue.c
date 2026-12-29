@@ -373,10 +373,10 @@ parse_command_line(int argc, const char **argv, const char **cl_hostname)
     set_46(appres.prefer_ipv4, appres.prefer_ipv6);
 
     /*
-     * Reset the cached trace detail config, so any environment variable can be OR'd in
+     * Reset the cached trace category config, so any environment variable can be OR'd in
      * with the newly-read resource value.
      */
-    trace_detail_reset();
+    trace_category_reset();
 
     return argc;
 }
@@ -876,7 +876,6 @@ static res_t base_resources[] = {
     { ResCrosshairColor,aoffset(interactive.crosshair_color), XRM_STRING },
     { ResConsole,aoffset(interactive.console),	XRM_STRING },
     { ResDbcsCgcsgid, aoffset(dbcs_cgcsgid),	XRM_STRING },
-    { ResDetailTrace,	aoffset(detail_trace),	XRM_STRING },
     { ResDevName,	aoffset(devname),	XRM_STRING },
     { ResEof,		aoffset(linemode.eof),	XRM_STRING },
     { ResErase,		aoffset(linemode.erase), XRM_STRING },
@@ -944,9 +943,11 @@ static res_t base_resources[] = {
     { ResScriptPortOnce,aoffset(script_port_once), XRM_BOOLEAN },
     { ResSuppressActions,aoffset(suppress_actions),XRM_STRING },
     { ResTermName,	aoffset(termname),	XRM_STRING },
+    { ResTraceDetail,	aoffset(trace_detail),	XRM_STRING },
     { ResTraceDir,	aoffset(trace_dir),	XRM_STRING },
     { ResTraceFile,	aoffset(trace_file),	XRM_STRING },
-    { ResTraceFileSize,aoffset(trace_file_size), XRM_STRING },
+    { ResTraceFileSize,	aoffset(trace_file_size),XRM_STRING },
+    { ResTraceMask,	aoffset(trace_mask),	XRM_STRING },
     { ResTraceMonitor,aoffset(trace_monitor),	XRM_BOOLEAN },
     { ResUnlockDelay,aoffset(unlock_delay),	XRM_BOOLEAN },
     { ResUnlockDelayMs,aoffset(unlock_delay_ms), XRM_INT },
@@ -1325,14 +1326,3 @@ get_portable(void)
 	(appres.portable || appres.no_portable)? "command-line": (flagfile_present? "flag-file": "default"));
 }
 #endif /*]*/
-
-/**
- * @brief Test for defer() support.
- *
- * @returns true
- */
-bool
-product_has_defer(void)
-{
-    return true;
-}

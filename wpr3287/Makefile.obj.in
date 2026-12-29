@@ -26,7 +26,7 @@
 
 # Inner Windows makefile for pr3287, runs in the object directory
 
-XCPPFLAGS = $(WIN32_FLAGS) -I$(THIS) -I$(TOP)/Common/pr3287 -I$(TOP)/include
+XCPPFLAGS = $(WIN32_FLAGS) -DWIN32_LEAN_AND_MEAN -I$(THIS) -I$(TOP)/Common/pr3287 -I$(TOP)/include
 override CFLAGS += $(EXTRA_FLAGS) -g -Wall -Werror -MMD -MP $(XCPPFLAGS) $(CDEBUGFLAGS)
 
 PYTHON = @PYTHON@

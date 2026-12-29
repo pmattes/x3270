@@ -106,11 +106,11 @@ send_auth_request(socket_t fd)
 
     if (ps.user != NULL) {
 	memcpy((char *)sbuf, "\005\002\000\002", 4);
-	vctrace(TC_PROXY, "SOCKS5: xmit version 5 nmethods 2 (no auth, username/password)\n");
+	vtrace(TC_PROXY, "SOCKS5: xmit version 5 nmethods 2 (no auth, username/password)\n");
 	nw0 = 4;
     } else {
 	strcpy((char *)sbuf, "\005\001\000");
-	vctrace(TC_PROXY, "SOCKS5: xmit version 5 nmethods 1 (no auth)\n");
+	vtrace(TC_PROXY, "SOCKS5: xmit version 5 nmethods 1 (no auth)\n");
 	nw0 = 3;
     }
     trace_netdata('>', sbuf, nw0);
@@ -247,7 +247,7 @@ proxy_socks5_process_auth_reply(socket_t fd)
 	return PX_FAILURE;
     }
 
-    vctrace(TC_PROXY, "SOCKS5: recv version %d method %d\n", ps.rbuf[0],
+    vtrace(TC_PROXY, "SOCKS5: recv version %d method %d\n", ps.rbuf[0],
 	    ps.rbuf[1]);
 
     if (ps.rbuf[1] == 0xff) {
@@ -285,7 +285,7 @@ proxy_socks5_process_auth_reply(socket_t fd)
 		ps.user,		/* user */
 		(int)strlen(colon + 1),	/* length of password */
 		colon + 1);		/* password */
-	vctrace(TC_PROXY, "SOCKS5: xmit version 1 ulen %d username '%.*s' plen %d "
+	vtrace(TC_PROXY, "SOCKS5: xmit version 1 ulen %d username '%.*s' plen %d "
 		"password '%s'\n",
 		(int)(colon - ps.user),
 		(int)(colon - ps.user),
@@ -387,7 +387,7 @@ proxy_socks5_send_connect(socket_t fd)
     }
     SET16(s, ps.port);
 
-    vctrace(TC_PROXY, "SOCKS5: xmit version 5 connect %s %s port %u\n",
+    vtrace(TC_PROXY, "SOCKS5: xmit version 5 connect %s %s port %u\n",
 	    ps.use_name? "domainname":
 		      ((ps.ha.sa.sa_family == AF_INET)? "IPv4": "IPv6"),
 	    ps.use_name? ps.host: nbuf,
@@ -559,7 +559,7 @@ proxy_socks5_process_connect_reply(socket_t fd)
 	break;
     }
     rport = (*portp << 8) + *(portp + 1);
-    vctrace(TC_PROXY, "SOCKS5: recv version %d status 0x%02x address %s %s port %u\n",
+    vtrace(TC_PROXY, "SOCKS5: recv version %d status 0x%02x address %s %s port %u\n",
 	    ps.vrbuf[0], ps.vrbuf[1],
 	    atype_name[ps.vrbuf[3]],
 	    nbuf,

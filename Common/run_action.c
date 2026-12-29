@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1993-2024 Paul Mattes.
+ * Copyright (c) 1993-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -91,7 +91,7 @@ action_data(task_cbh handle, const char *buf, size_t len, bool success)
     } FOREACH_LLIST_END(&action_contexts, k, action_context_t *);
 
     if (!found) {
-	vtrace("action_data: no match\n");
+	vtrace(TC_INFRA, "action_data: no match\n");
 	return;
     }
 
@@ -127,7 +127,7 @@ action_done(task_cbh handle, bool success, bool abort)
     } FOREACH_LLIST_END(&action_contexts, k, action_context_t *);
 
     if (!found) {
-	vtrace("action_data: no match\n");
+	vtrace(TC_INFRA, "action_data: no match\n");
 	return true;
     }
 
@@ -207,7 +207,7 @@ push_action(enum iaction ia, const char *s)
  * @param[in] s		Text of action.
  */
 void
-push_keymap_action(char *s)
+push_keymap_action(const char *s)
 {
     push_action(IA_KEYMAP, s);
 }
@@ -218,7 +218,7 @@ push_keymap_action(char *s)
  * @param[in] s		Text of action.
  */
 void
-push_macro(char *s)
+push_macro(const char *s)
 {
     push_action(IA_MACRO, s);
 }
@@ -229,7 +229,7 @@ push_macro(char *s)
  * @param[in] s		Text of action.
  */
 void
-push_keypad_action(char *s)
+push_keypad_action(const char *s)
 {
     push_action(IA_KEYPAD, s);
 }

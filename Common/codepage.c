@@ -320,8 +320,6 @@ static enum cs_result
 codepage_init2(const char *cpname, const char *realname, const char *codepage,
 	const char *cgcsgid, bool is_dbcs)
 {
-    bool old_dbcs = dbcs;
-
     /* Can't swap DBCS modes while connected. */
     if (IN_3270 && is_dbcs != dbcs) {
 	popup_an_error("Cannot change DBCS modes while connected");
@@ -332,6 +330,7 @@ codepage_init2(const char *cpname, const char *realname, const char *codepage,
      * The display-character-set setup rebuilds the Font menu, so it needs
      * the mode it is setting up, not the previous mode.
      */
+    bool old_dbcs = dbcs;
     dbcs = is_dbcs;
     if (!screen_new_display_charsets(realname)) {
 	dbcs = old_dbcs;

@@ -118,7 +118,7 @@ source_done(task_cbh handle, bool success, bool abort)
     source_t *s = (source_t *)handle;
 
     if (!success || abort) {
-	vctrace(TC_SCRIPT, "%s %s terminated due to error\n", s->name, s->path);
+	vtrace(TC_SCRIPT, "%s %s terminated due to error\n", s->name, s->path);
 	close(s->fd);
 	s->fd = -1;
 	free_source(s);
@@ -171,14 +171,14 @@ source_run(task_cbh handle, bool *success)
 	}
 	if (nr == 0) {
 	    if (vb_len(&r) == 0) {
-		vctrace(TC_SCRIPT, "%s %s EOF\n", s->name, s->path);
+		vtrace(TC_SCRIPT, "%s %s EOF\n", s->name, s->path);
 		vb_free(&r);
 		close(s->fd);
 		free_source(s);
 		*success = true;
 		return true;
 	    } else {
-		vctrace(TC_SCRIPT, "%s %s EOF without newline\n", s->name, s->path);
+		vtrace(TC_SCRIPT, "%s %s EOF without newline\n", s->name, s->path);
 		break;
 	    }
 	}
@@ -195,7 +195,7 @@ source_run(task_cbh handle, bool *success)
 
     /* Run the command as a macro. */
     buf = vb_consume(&r);
-    vctrace(TC_SCRIPT, "%s %s got '%s%s'\n", s->name, s->path, scatv(buf), newline? "^J": "");
+    vtrace(TC_SCRIPT, "%s %s got '%s%s'\n", s->name, s->path, scatv(buf), newline? "^J": "");
     push_stack_macro(buf);
     Free(buf);
 

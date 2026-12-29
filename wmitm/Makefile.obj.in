@@ -26,7 +26,7 @@
 
 # Inner Windows makefile for mitm, run in the object directory
 
-XCPPFLAGS = $(WIN32_FLAGS) -I$(THIS) -I$(TOP)/mitm -I$(TOP)/include
+XCPPFLAGS = $(WIN32_FLAGS) -DWIN32_LEAN_AND_MEAN -I$(THIS) -I$(TOP)/mitm -I$(TOP)/include
 override CFLAGS += $(EXTRA_FLAGS) -g -Wall -Werror -MMD -MP $(XCPPFLAGS)
 PYTHON = @PYTHON@
 

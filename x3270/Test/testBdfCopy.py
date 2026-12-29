@@ -28,7 +28,7 @@
 # Tests for Tools/bdfcopy.py.
 
 from pathlib import Path
-import subprocess
+from subprocess import run
 import sys
 import tempfile
 import unittest
@@ -79,9 +79,7 @@ class TestBdfCopy(unittest.TestCase):
                 font('source-A', '8000', 'source-B', '4000',
                      a_dwidth=12, b_dwidth=12))
             target.write_text(font('target-A', '0000', 'target-B', '0000'))
-            subprocess.run(
-                [sys.executable, TOOL, source, target, '65', '0x42'],
-                check=True)
+            run([sys.executable, TOOL, source, target, '65', '0x42'], check=True)
             self.assertEqual(
                 font('source-A', '8000', 'source-B', '4000'),
                 target.read_text())
@@ -95,9 +93,7 @@ class TestBdfCopy(unittest.TestCase):
             output = directory / 'output.bdf'
             source.write_text(font('source-A', '8000', 'source-B', '4000'))
             target.write_text(font('target-A', '0000', 'target-B', '0000'))
-            subprocess.run(
-                [sys.executable, TOOL, '-o', output, source, target, '65'],
-                check=True)
+            run([sys.executable, TOOL, '-o', output, source, target, '65'], check=True)
             self.assertEqual(
                 font('target-A', '0000', 'target-B', '0000'),
                 target.read_text())
@@ -119,8 +115,7 @@ class TestBdfCopy(unittest.TestCase):
             target.write_text(
                 font('target-A', '0000', 'target-B', target_bitmap,
                      b_bbx='8 13 0 -3'))
-            subprocess.run([sys.executable, TOOL, source, target, '66'],
-                           check=True)
+            run([sys.executable, TOOL, source, target, '66'], check=True)
             self.assertEqual(
                 font('target-A', '0000', 'source-B',
                      '\n'.join(['FF'] * 13), b_bbx='8 13 0 -3'),
@@ -140,9 +135,7 @@ class TestBdfCopy(unittest.TestCase):
             target.write_text(
                 font('target-A', '0000', 'target-B', target_bitmap,
                      b_bbx='8 13 0 -3'))
-            subprocess.run(
-                [sys.executable, TOOL, '--clip', 'left,top', source, target,
-                 '66'], check=True)
+            run([sys.executable, TOOL, '--clip', 'left,top', source, target, '66'], check=True)
             self.assertEqual(
                 font('target-A', '0000', 'source-B',
                      '\n'.join(['FF'] * 13), b_bbx='8 13 0 -3'),

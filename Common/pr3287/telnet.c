@@ -182,9 +182,8 @@ static void tn3270e_nak(enum pds);
 static void tn3270e_cleared(void);
 static bool net_input(socket_t s);
 
-#define trace_str(str)	vtrace("%s", (str))
-#define trace_str_socket(str)	vctrace(TC_SOCKET, "%s", (str))
-#define trace_str_telnet(str)	vctrace(TC_TELNET, "%s", (str))
+#define trace_str_socket(str)	vtrace(TC_SOCKET, "%s", (str))
+#define trace_str_telnet(str)	vtrace(TC_TELNET, "%s", (str))
 static const char *cmd(int c);
 static const char *opt(unsigned char c);
 static const char *nnn(int c);
@@ -333,7 +332,7 @@ pr_net_negotiate(const char *host, struct sockaddr *sa, socklen_t len,
 	secure_connection = true;
 	session = indent_s(sio_session_info(sio));
 	cert = indent_s(sio_server_cert_info(sio));
-	vctrace(TC_TLS, "TLS tunneled connection complete.  "
+	vtrace(TC_TLS, "TLS tunneled connection complete.  "
 		"Connection is now secure.\n"
 		"Session:\n%s\nServer certificate:\n%s\n",
 		   session, cert);
@@ -430,7 +429,7 @@ pr_net_process(socket_t s)
 	}
 	if (nr > 0 && syncsock != INVALID_SOCKET &&
 	    FD_ISSET(syncsock, &rfds)) {
-	    vtrace("Input on syncsock -- exiting.\n");
+	    vtrace(TC_SOCKET, "Input on syncsock -- exiting.\n");
 	    net_disconnect(true);
 #if defined(_WIN32) /*[*/
 	    /* Let Windows send the TCP FIN. */
@@ -450,7 +449,7 @@ void
 net_disconnect(bool including_tls)
 {
     if (sock != INVALID_SOCKET) {
-	vctrace(TC_SOCKET, "SENT disconnect\n");
+	vtrace(TC_SOCKET, "SENT disconnect\n");
 	SOCK_CLOSE(sock);
 	sock = INVALID_SOCKET;
 	if (sio != NULL) {
@@ -550,16 +549,16 @@ net_input(socket_t s)
     if (nr < 0) {
 	if ((sio != NULL && nr == SIO_EWOULDBLOCK) ||
 	    (sio == NULL && IS_EWOULDBLOCK(socket_errno()))) {
-	    vctrace(TC_SOCKET, "EWOULDBLOCK\n");
+	    vtrace(TC_SOCKET, "EWOULDBLOCK\n");
 	    return true;
 	}
 	if (sio != NULL) {
-	    vctrace(TC_SOCKET, "RCVD sio error %s\n", sio_last_error());
+	    vtrace(TC_SOCKET, "RCVD sio error %s\n", sio_last_error());
 	    errmsg("%s\n", sio_last_error());
 	    cstate = NOT_CONNECTED;
 	    return false;
 	}
-	vctrace(TC_SOCKET, "RCVD socket error %s\n", sockerrmsg());
+	vtrace(TC_SOCKET, "RCVD socket error %s\n", sockerrmsg());
 	popup_a_sockerr("Socket read");
 	cstate = NOT_CONNECTED;
 	return false;
@@ -615,7 +614,7 @@ telnet_fsm(unsigned char c)
 	break;
     case TNS_IAC:	/* process a telnet command */
 	if (c != EOR && c != IAC) {
-	    vctrace(TC_TELNET, "RCVD %s ", cmd(c));
+	    vtrace(TC_TELNET, "RCVD %s ", cmd(c));
 	}
 	switch (c) {
 	case IAC:	/* escaped IAC, insert it */
@@ -629,11 +628,11 @@ telnet_fsm(unsigned char c)
 	case EOR:	/* eor, process accumulated input */
 	    trace_str_telnet("RCVD EOR");
 	    if (IN_3270 || (IN_E && tn3270e_negotiated)) {
-		trace_str("\n");
+		trace_str_telnet("\n");
 		ns_rrcvd++;
 		process_eor();
 	    } else {
-		trace_str(" (ignored -- not in 3270 mode)\n");
+		trace_str_telnet(" (ignored -- not in 3270 mode)\n");
 	    }
 	    ibptr = ibuf;
 	    telnet_state = TNS_DATA;
@@ -658,7 +657,7 @@ telnet_fsm(unsigned char c)
 	    sbptr = sbbuf;
 	    break;
 	case DM:
-	    trace_str("\n");
+	    trace_str_telnet("\n");
 	    if (syncing) {
 		syncing = 0;
 	    }
@@ -666,29 +665,29 @@ telnet_fsm(unsigned char c)
 	    break;
 	case AO:
 	    if (IN_3270 && !IN_E) {
-		trace_str("\n");
+		trace_str_telnet("\n");
 		if (print_eoj() < 0) {
 		    tn3270_nak(PDS_FAILED);
 		}
 	    } else {
-		trace_str(" (ignored -- not in TN3270 mode)\n");
+		trace_str_telnet(" (ignored -- not in TN3270 mode)\n");
 	    }
 	    ibptr = ibuf;
 	    telnet_state = TNS_DATA;
 	    break;
 	case GA:
 	case NOP:
-	    trace_str("\n");
+	    trace_str_telnet("\n");
 	    telnet_state = TNS_DATA;
 	    break;
 	default:
-	    trace_str(" (ignored -- unsupported)\n");
+	    trace_str_telnet(" (ignored -- unsupported)\n");
 	    telnet_state = TNS_DATA;
 	    break;
 	}
 	break;
     case TNS_WILL:	/* telnet WILL DO OPTION command */
-	vtrace("%s\n", opt(c));
+	vtrace(TC_TELNET, "%s\n", opt(c));
 	switch (c) {
 	    case TELOPT_SGA:
 	    case TELOPT_BINARY:
@@ -700,14 +699,14 @@ telnet_fsm(unsigned char c)
 		    hisopts[c] = 1;
 		    do_opt[2] = c;
 		    net_rawout(do_opt, sizeof(do_opt));
-		    vctrace(TC_TELNET, "SENT %s %s\n", cmd(DO), opt(c));
+		    vtrace(TC_TELNET, "SENT %s %s\n", cmd(DO), opt(c));
 
 		    /* For UTS, volunteer to do EOR when they do. */
 		    if (c == TELOPT_EOR && !myopts[c]) {
 			myopts[c] = 1;
 			will_opt[2] = c;
 			net_rawout(will_opt, sizeof(will_opt));
-			vctrace(TC_TELNET, "SENT %s %s\n", cmd(WILL), opt(c));
+			vtrace(TC_TELNET, "SENT %s %s\n", cmd(WILL), opt(c));
 		    }
 
 		    check_in3270();
@@ -716,24 +715,24 @@ telnet_fsm(unsigned char c)
 	    default:
 		dont_opt[2] = c;
 		net_rawout(dont_opt, sizeof(dont_opt));
-		vctrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(c));
+		vtrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(c));
 		break;
 	    }
 	    telnet_state = TNS_DATA;
 	    break;
 	case TNS_WONT:	/* telnet WONT DO OPTION command */
-	    vtrace("%s\n", opt(c));
+	    vtrace(TC_TELNET, "%s\n", opt(c));
 	    if (hisopts[c]) {
 		hisopts[c] = 0;
 		dont_opt[2] = c;
 		net_rawout(dont_opt, sizeof(dont_opt));
-		vctrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(c));
+		vtrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(c));
 		check_in3270();
 	    }
 	    telnet_state = TNS_DATA;
 	    break;
 	case TNS_DO:	/* telnet PLEASE DO OPTION command */
-	    vtrace("%s\n", opt(c));
+	    vtrace(TC_TELNET, "%s\n", opt(c));
 	    switch (c) {
 	    case TELOPT_BINARY:
 	    case TELOPT_EOR:
@@ -752,7 +751,7 @@ telnet_fsm(unsigned char c)
 		    }
 		    will_opt[2] = c;
 		    net_rawout(will_opt, sizeof(will_opt));
-		    vctrace(TC_TELNET, "SENT %s %s\n", cmd(WILL), opt(c));
+		    vtrace(TC_TELNET, "SENT %s %s\n", cmd(WILL), opt(c));
 		    check_in3270();
 		}
 		if (c == TELOPT_STARTTLS) {
@@ -765,7 +764,7 @@ telnet_fsm(unsigned char c)
 		     * to announce that what follows is TLS.
 		     */
 		    net_rawout(follows_msg, sizeof(follows_msg));
-		    vctrace(TC_TELNET, "SENT %s %s FOLLOWS %s\n",
+		    vtrace(TC_TELNET, "SENT %s %s FOLLOWS %s\n",
 			    cmd(SB),
 			    opt(TELOPT_STARTTLS),
 			    cmd(SE));
@@ -776,18 +775,18 @@ telnet_fsm(unsigned char c)
 	    default:
 		wont_opt[2] = c;
 		net_rawout(wont_opt, sizeof(wont_opt));
-		vctrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(c));
+		vtrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(c));
 		break;
 	    }
 	    telnet_state = TNS_DATA;
 	    break;
 	case TNS_DONT:	/* telnet PLEASE DON'T DO OPTION command */
-	    vtrace("%s\n", opt(c));
+	    vtrace(TC_TELNET, "%s\n", opt(c));
 	    if (myopts[c]) {
 		myopts[c] = 0;
 		wont_opt[2] = c;
 		net_rawout(wont_opt, sizeof(wont_opt));
-		vctrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(c));
+		vtrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(c));
 		check_in3270();
 	    }
 	    telnet_state = TNS_DATA;
@@ -808,7 +807,7 @@ telnet_fsm(unsigned char c)
 		    size_t tt_len, tb_len;
 		    char *tt_out;
 
-		    vtrace("%s %s\n", opt(sbbuf[0]), telquals[sbbuf[1]]);
+		    vtrace(TC_TELNET, "%s %s\n", opt(sbbuf[0]), telquals[sbbuf[1]]);
 
 		    if (lus != NULL &&
 			try_assoc == NULL &&
@@ -835,7 +834,7 @@ telnet_fsm(unsigned char c)
 			    IAC, SE);
 		    net_rawout((unsigned char *)tt_out, tb_len);
 
-		    vctrace(TC_TELNET, "SENT %s %s %s %.*s %s\n",
+		    vtrace(TC_TELNET, "SENT %s %s %s %.*s %s\n",
 			    cmd(SB), opt(TELOPT_TTYPE),
 			    telquals[TELQUAL_IS],
 			    (int)tt_len, tt_out + 4,
@@ -897,7 +896,7 @@ tn3270e_request(void)
 
     net_rawout((unsigned char *)tt_out, tb_len);
 
-    vctrace(TC_TELNET, "SENT %s %s DEVICE-TYPE REQUEST %.*s%s%s%s%s %s\n",
+    vtrace(TC_TELNET, "SENT %s %s DEVICE-TYPE REQUEST %.*s%s%s%s%s %s\n",
 	    cmd(SB), opt(TELOPT_TN3270E), (int)strlen(termtype), tt_out + 5,
 	    (try_assoc != NULL) ? " ASSOCIATE " : "",
 	    (try_assoc != NULL) ? try_assoc : "",
@@ -928,7 +927,7 @@ tn3270e_negotiate(void)
 	}
     }
 
-    vctrace(TC_TN3270, "TN3270E ");
+    vtrace(TC_TN3270, "TN3270E ");
 
     switch (sbbuf[1]) {
 
@@ -937,18 +936,18 @@ tn3270e_negotiate(void)
 	if (sbbuf[2] == TN3270E_OP_DEVICE_TYPE) {
 
 	    /* Host wants us to send our device type. */
-	    vtrace("SEND DEVICE-TYPE SE\n");
+	    vtrace(TC_TELNET, "SEND DEVICE-TYPE SE\n");
 
 	    tn3270e_request();
 	} else {
-	    vtrace("SEND ??%u SE\n", sbbuf[2]);
+	    vtrace(TC_TELNET, "SEND ??%u SE\n", sbbuf[2]);
 	}
 	break;
 
     case TN3270E_OP_DEVICE_TYPE:
 
 	/* Device type negotiation. */
-	vtrace("DEVICE-TYPE ");
+	vtrace(TC_TELNET, "DEVICE-TYPE ");
 
 	switch (sbbuf[2]) {
 	case TN3270E_OP_IS: {
@@ -968,7 +967,7 @@ tn3270e_negotiate(void)
 		    snlen++;
 		}
 	    }
-	    vtrace("IS %.*s CONNECT %.*s SE\n",
+	    vtrace(TC_TELNET, "IS %.*s CONNECT %.*s SE\n",
 		    tnlen, &sbbuf[3],
 		    snlen, &sbbuf[3 + tnlen+1]);
 
@@ -999,7 +998,7 @@ tn3270e_negotiate(void)
 
 	    /* Device type failure. */
 
-	    vtrace("REJECT REASON %s SE\n", rsn(sbbuf[4]));
+	    vtrace(TC_TELNET, "REJECT REASON %s SE\n", rsn(sbbuf[4]));
 
 	    if (try_assoc != NULL) {
 		errmsg("Cannot associate with specified LU: %s", rsn(sbbuf[4]));
@@ -1021,7 +1020,7 @@ tn3270e_negotiate(void)
 
 	    break;
 	default:
-	    vtrace("??%u SE\n", sbbuf[2]);
+	    vtrace(TC_TELNET, "??%u SE\n", sbbuf[2]);
 	    break;
 	}
 	break;
@@ -1029,14 +1028,14 @@ tn3270e_negotiate(void)
     case TN3270E_OP_FUNCTIONS:
 
 	/* Functions negotiation. */
-	vtrace("FUNCTIONS ");
+	vtrace(TC_TELNET, "FUNCTIONS ");
 
 	switch (sbbuf[2]) {
 
 	case TN3270E_OP_REQUEST:
 
 	    /* Host is telling us what functions they want. */
-	    vtrace("REQUEST %s SE\n",
+	    vtrace(TC_TELNET, "REQUEST %s SE\n",
 		    tn3270e_function_names(sbbuf + 3, sblen - 3));
 
 	    e_rcvd = tn3270e_fdecode(sbbuf + 3, sblen - 3);
@@ -1045,7 +1044,7 @@ tn3270e_negotiate(void)
 		e_funcs = e_rcvd;
 		tn3270e_subneg_send(TN3270E_OP_IS, e_funcs);
 		tn3270e_negotiated = 1;
-		vctrace(TC_TN3270, "TN3270E option negotiation complete.\n");
+		vtrace(TC_TN3270, "TN3270E option negotiation complete.\n");
 		check_in3270();
 	    } else {
 		/*
@@ -1060,7 +1059,7 @@ tn3270e_negotiate(void)
 	case TN3270E_OP_IS:
 
 	    /* They accept our last request. */
-	    vtrace("IS %s SE\n", tn3270e_function_names(sbbuf + 3, sblen - 3));
+	    vtrace(TC_TELNET, "IS %s SE\n", tn3270e_function_names(sbbuf + 3, sblen - 3));
 	    e_rcvd = tn3270e_fdecode(sbbuf + 3, sblen - 3);
 	    if (e_rcvd != e_funcs) {
 		if (e_funcs & ~e_rcvd) {
@@ -1071,29 +1070,29 @@ tn3270e_negotiate(void)
 		     * They've added something.  Abandon
 		     * TN3270E, they're brain dead.
 		     */
-		    vctrace(TC_TN3270, "Host illegally added function(s), aborting "
+		    vtrace(TC_TN3270, "Host illegally added function(s), aborting "
 			    "TN3270E\n");
 		    wont_opt[2] = TELOPT_TN3270E;
 		    net_rawout(wont_opt, sizeof(wont_opt));
-		    vctrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(TELOPT_TN3270E));
+		    vtrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(TELOPT_TN3270E));
 		    myopts[TELOPT_TN3270E] = 0;
 		    check_in3270();
 		    break;
 		}
 	    }
 	    tn3270e_negotiated = 1;
-	    vctrace(TC_TN3270, "TN3270E option negotiation complete.\n");
+	    vtrace(TC_TN3270, "TN3270E option negotiation complete.\n");
 	    check_in3270();
 	    break;
 
 	default:
-	    vtrace("??%u SE\n", sbbuf[2]);
+	    vtrace(TC_TELNET, "??%u SE\n", sbbuf[2]);
 	    break;
 	}
 	break;
 
     default:
-	vtrace("??%u SE\n", sbbuf[1]);
+	vtrace(TC_TELNET, "??%u SE\n", sbbuf[1]);
     }
 
     /* Good enough for now. */
@@ -1141,7 +1140,7 @@ tn3270e_subneg_send(unsigned char op, unsigned long funcs)
     net_rawout(proto_buf, proto_len);
 
     /* Complete and send out the trace text. */
-    vctrace(TC_TELNET, "SENT %s %s FUNCTIONS %s %s %s\n",
+    vtrace(TC_TELNET, "SENT %s %s FUNCTIONS %s %s %s\n",
 	    cmd(SB), opt(TELOPT_TN3270E),
 	    (op == TN3270E_OP_REQUEST)? "REQUEST": "IS",
 	    tn3270e_function_names(proto_buf + 5, proto_len - 7),
@@ -1176,7 +1175,7 @@ process_eor(void)
     if (IN_E) {
 	tn3270e_header *h = (tn3270e_header *)ibuf;
 
-	vctrace(TC_TN3270, "RCVD TN3270E(%s%s %s %u)\n",
+	vtrace(TC_TN3270, "RCVD TN3270E(%s%s %s %u)\n",
 		e_dt(h->data_type),
 		e_rq(h->data_type, h->request_flag),
 		e_rsp(h->data_type, h->response_flag),
@@ -1246,7 +1245,7 @@ process_eor(void)
 	case TN3270E_DT_PRINT_EOJ:
 	    rv = PDS_OKAY_NO_OUTPUT;
 	    if (options.ignoreeoj) {
-		vtrace("(ignored)\n");
+		vtrace(TC_TELNET, "(ignored)\n");
 	    } else if (print_eoj() < 0) {
 		rv = PDS_FAILED;
 	    }
@@ -1325,12 +1324,12 @@ net_rawout(unsigned const char *buf, size_t len)
 	}
 	if (nw < 0) {
 	    if (sio != NULL) {
-		vctrace(TC_SOCKET, "RCVD socket error: %s\n", sio_last_error());
+		vtrace(TC_SOCKET, "RCVD socket error: %s\n", sio_last_error());
 		errmsg("%s\n", sio_last_error());
 		cstate = NOT_CONNECTED;
 		return;
 	    }
-	    vctrace(TC_SOCKET, "RCVD socket error %s\n", sockerrmsg());
+	    vtrace(TC_SOCKET, "RCVD socket error %s\n", sockerrmsg());
 	    if (socket_errno() == SE_EPIPE || socket_errno() == SE_ECONNRESET) {
 		cstate = NOT_CONNECTED;
 		return;
@@ -1412,7 +1411,7 @@ check_in3270(void)
     if (new_cstate != cstate) {
 	int was_in_e = IN_E;
 
-	vctrace(TC_TN3270, "Now operating in %s mode.\n", state_name[new_cstate]);
+	vtrace(TC_TN3270, "Now operating in %s mode.\n", state_name[new_cstate]);
 	cstate =  new_cstate;
 
 	/*
@@ -1635,7 +1634,7 @@ net_output(void)
     *obptr++ = IAC;
     *obptr++ = EOR;
     if (IN_TN3270E || IN_SSCP) {
-	vctrace(TC_TN3270, "SENT TN3270E(%s NO-RESPONSE %u)\n",
+	vtrace(TC_TN3270, "SENT TN3270E(%s NO-RESPONSE %u)\n",
 		IN_TN3270E ? "3270-DATA" : "SSCP-LU-DATA", e_xmit_seq);
 	if (e_funcs & E_OPT(TN3270E_FUNC_RESPONSES)) {
 	    e_xmit_seq = (e_xmit_seq + 1) & 0x7fff;
@@ -1662,7 +1661,7 @@ tn3270_ack(void)
     rsp_buf[4] = 0x00; /* No error */
     rsp_buf[5] = IAC;
     rsp_buf[6] = EOR;
-    vctrace(TC_TN3270, "SENT TN3270 PRINTER STATUS(OKAY)\n");
+    vtrace(TC_TN3270, "SENT TN3270 PRINTER STATUS(OKAY)\n");
     net_rawout(rsp_buf, rsp_len);
 }
 
@@ -1693,7 +1692,7 @@ tn3270_nak(enum pds rv)
     }
     rsp_buf[5] = IAC;
     rsp_buf[6] = EOR;
-    vctrace(TC_TN3270, "SENT TN3270 PRINTER STATUS(ERROR)\n");
+    vtrace(TC_TN3270, "SENT TN3270 PRINTER STATUS(ERROR)\n");
     net_rawout(rsp_buf, rsp_len);
 
     /*
@@ -1727,7 +1726,7 @@ tn3270e_ack(void)
     rsp_buf[rsp_len++] = TN3270E_POS_DEVICE_END;
     rsp_buf[rsp_len++] = IAC;
     rsp_buf[rsp_len++] = EOR;
-    vctrace(TC_TN3270, "SENT TN3270E(RESPONSE POSITIVE-RESPONSE %u) DEVICE-END\n",
+    vtrace(TC_TN3270, "SENT TN3270E(RESPONSE POSITIVE-RESPONSE %u) DEVICE-END\n",
 	    h_in->seq_number[0] << 8 | h_in->seq_number[1]);
     net_rawout(rsp_buf, rsp_len);
 }
@@ -1765,7 +1764,7 @@ tn3270e_nak(enum pds rv)
     }
     rsp_buf[rsp_len++] = IAC;
     rsp_buf[rsp_len++] = EOR;
-    vctrace(TC_TN3270, "SENT TN3270E(RESPONSE NEGATIVE-RESPONSE %u) %s\n",
+    vtrace(TC_TN3270, "SENT TN3270E(RESPONSE NEGATIVE-RESPONSE %u) %s\n",
 	    h_in->seq_number[0] << 8 | h_in->seq_number[1],
 	    e_neg_type(r));
     net_rawout(rsp_buf, rsp_len);
@@ -1800,7 +1799,7 @@ tn3270e_cleared(void)
     }
     rsp_buf[rsp_len++] = IAC;
     rsp_buf[rsp_len++] = EOR;
-    vctrace(TC_TN3270, "SENT TN3270E(REQUEST ERR-COND-CLEARED %u)\n", e_xmit_seq);
+    vtrace(TC_TN3270, "SENT TN3270E(REQUEST ERR-COND-CLEARED %u)\n", e_xmit_seq);
     net_rawout(rsp_buf, rsp_len);
 
     e_xmit_seq = (e_xmit_seq + 1) & 0x7fff;
@@ -1863,13 +1862,13 @@ continue_tls(unsigned char *sbbuf, int len)
     /* Make sure the option is FOLLOWS. */
     if (len < 2 || sbbuf[1] != TLS_FOLLOWS) {
 	/* Trace the junk. */
-	vtrace("%s ? %s\n", opt(TELOPT_STARTTLS), cmd(SE));
+	vtrace(TC_TELNET, "%s ? %s\n", opt(TELOPT_STARTTLS), cmd(SE));
 	errmsg("TLS negotiation failure");
 	return -1;
     }
 
     /* Trace what we got. */
-    vtrace("%s FOLLOWS %s\n", opt(TELOPT_STARTTLS), cmd(SE));
+    vtrace(TC_TELNET, "%s FOLLOWS %s\n", opt(TELOPT_STARTTLS), cmd(SE));
 
     /* Initialize the TLS library. */
     if (sio_init(&options.tls, NULL, &sio) != SI_SUCCESS) {
@@ -1886,7 +1885,7 @@ continue_tls(unsigned char *sbbuf, int len)
     /* Success. */
     session = indent_s(sio_session_info(sio));
     cert = indent_s(sio_server_cert_info(sio));
-    vctrace(TC_TLS, "TLS negotiated connection complete.  "
+    vtrace(TC_TLS, "TLS negotiated connection complete.  "
 	      "Connection is now secure.\n"
 	      "Session:\n%s\nServer certificate:\n%s\n",
 	      session, cert);

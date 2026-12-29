@@ -207,22 +207,7 @@ vatrace(bool do_ts, tc_t category, const char *fmt, va_list args)
 
 /* Trace something that isn't host or printer data, with a timestamp. */
 void
-_vtrace(const char *fmt, ...)
-{
-    va_list args;
-
-    if (tracef == NULL) {
-	return;
-    }
-
-    va_start(args, fmt);
-    vatrace(true, TC_INFRA, fmt, args);
-    va_end(args);
-}
-
-/* Trace something that isn't host or printer data, with a timestamp. */
-void
-_vctrace(tc_t category, const char *fmt, ...)
+_vtrace(tc_t category, const char *fmt, ...)
 {
     va_list args;
 
@@ -233,6 +218,19 @@ _vctrace(tc_t category, const char *fmt, ...)
     va_start(args, fmt);
     vatrace(true, category, fmt, args);
     va_end(args);
+}
+
+/**
+ * @brief Test for per-category tracing enabled.
+ *
+ * @param[in] category	Trace category
+ *
+ * @returns true if tracing is enabled for that category.
+ */
+bool
+trace_enabled(tc_t category)
+{
+    return tracef != NULL;
 }
 
 /* Trace something that isn't host or printer data, without a timestamp. */
@@ -246,7 +244,7 @@ vtrace_nts(const char *fmt, ...)
     }
 
     va_start(args, fmt);
-    vatrace(false, TC_INFRA, fmt, args);
+    vatrace(false, TC_DATA, fmt, args);
     va_end(args);
 }
 

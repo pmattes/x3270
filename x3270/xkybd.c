@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1993-2025 Paul Mattes.
+ * Copyright (c) 1993-2026 Paul Mattes.
  * Copyright (c) 1990, Jeff Sparkes.
  * Copyright (c) 1989, Georgia Tech Research Corporation (GTRC), Atlanta, GA
  *  30332.
@@ -71,7 +71,7 @@ static unsigned int save_mask[2];
  * representation.
  */
 static void
-key_ACharacter(char *mb, enum keytype keytype, enum iaction cause)
+key_ACharacter(const char *mb, enum keytype keytype, enum iaction cause)
 {
     ucs4_t ucs4;
     int consumed;
@@ -82,8 +82,8 @@ key_ACharacter(char *mb, enum keytype keytype, enum iaction cause)
     /* Convert the multibyte string to UCS4. */
     ucs4 = multibyte_to_unicode(mb, strlen(mb), &consumed, &error);
     if (ucs4 == 0) {
-	vctrace(TC_UI, " %s -> Key(?)\n", ia_name[(int) cause]);
-	vctrace(TC_UI, "  dropped (invalid multibyte sequence)\n");
+	vtrace(TC_UI, " %s -> Key(?)\n", ia_name[(int) cause]);
+	vtrace(TC_UI, "  dropped (invalid multibyte sequence)\n");
 	return;
     }
 
@@ -221,11 +221,11 @@ xim_lookup(XKeyEvent *event)
 	rv = true;
 	break;
     case XLookupChars:
-	vctrace(TC_UI, "%d XIM char%s:", rlen, (rlen != 1)? "s": "");
+	vtrace(TC_UI, "%d XIM char%s:", rlen, (rlen != 1)? "s": "");
 	for (i = 0; i < rlen; i++) {
-	    vtrace(" %02x", buf[i] & 0xff);
+	    vtrace(TC_UI, " %02x", buf[i] & 0xff);
 	}
-	vtrace("\n");
+	vtrace(TC_UI, "\n");
 	buf[rlen] = '\0';
 	key_ACharacter(buf, KT_STD, ia_cause);
 	rv = false;
@@ -318,6 +318,66 @@ xkybd_meta_mask(void)
     return save_mask[IX_META];
 }
 
+/**
+ * @brief Run an action with extra tracing for keymap-only mode.
+ *
+ * @param[in] action_name	Action name
+ * @param[in] ia		Cause
+ * @param[in] param1		First parameter, or NULL
+ * @param[in] param2		Second parameter, or NULL
+ */
+static void
+run_default_action(const char *action_name, ia_t ia, const char *param1, const char *param2)
+{
+    if (trace_enabled(TC_KEYMAP) && !trace_enabled(TC_INFRA)) {
+	vtrace(TC_KEYMAP, " Default() -> %s(%s%s%s)\n", action_name,
+		(param1 != NULL)? param1: "",
+		(param2 != NULL)? ",": "",
+		(param2 != NULL)? param2: "");
+    }
+    run_action(action_name, ia, param1, param2);
+}
+
+/**
+ * @brief Run a key action with extra tracing for keymap-only mode.
+ *
+ * @param[in] buf	Buffer containing the key
+ * @param[in] kt	Key type
+ * @param[in] ia	Cause
+ */
+static void
+default_key_ACharacter(const char *buf, enum keytype kt, ia_t ia)
+{
+    if (trace_enabled(TC_KEYMAP) && !trace_enabled(TC_INFRA)) {
+	/* Convert the multibyte string to UCS4. */
+	int consumed;
+	enum me_fail error;
+	ucs4_t ucs4 = multibyte_to_unicode(buf, strlen(buf), &consumed, &error);
+	if (ucs4 != 0) {
+	    vtrace(TC_KEYMAP, " Default() -> Key(U+%04x)\n", ucs4);
+	}
+    }
+
+    key_ACharacter(buf, KT_STD, IA_DEFAULT);
+}
+
+/**
+ * @brief Run a key action with extra tracing for keymap-only mode.
+ *
+ * @param[in] ucs4	Unicode value
+ * @param[in] kt	Key type
+ * @param[in] ia	Cause
+ * @param[in] oerr_fail	true to provoke operator error failures
+ */
+static void
+default_key_UCharacter(ucs4_t ucs4, enum keytype kt, ia_t ia, bool oerr_fail)
+{
+    if (trace_enabled(TC_KEYMAP) && !trace_enabled(TC_INFRA)) {
+	vtrace(TC_KEYMAP, " Default() -> Key(U+%04x)\n", ucs4);
+    }
+    key_UCharacter(ucs4, kt, ia, oerr_fail);
+}
+
 /*
  * Called by the toolkit for any key without special actions.
  */
@@ -342,32 +402,32 @@ Default_xaction(Widget w _is_unused, XEvent *event, String *params,
 	ll = XLookupString(kevent, buf, 32, &ks, NULL);
 	buf[ll] = '\0';
 	if (ll > 1) {
-	    key_ACharacter(buf, KT_STD, IA_DEFAULT);
+	    default_key_ACharacter(buf, KT_STD, IA_DEFAULT);
 	    return;
 	}
 	if (ll == 1) {
 	    /* Remap certain control characters. */
 	    if (!IN_NVT) switch (buf[0]) {
 		case '\t':
-		    run_action(AnTab, IA_DEFAULT, NULL, NULL);
+		    run_default_action(AnTab, IA_DEFAULT, NULL, NULL);
 		    break;
 	       case '\177':
-		    run_action(AnDelete, IA_DEFAULT, NULL, NULL);
+		    run_default_action(AnDelete, IA_DEFAULT, NULL, NULL);
 		    break;
 		case '\b':
-		    run_action(AnErase, IA_DEFAULT, NULL, NULL);
+		    run_default_action(AnErase, IA_DEFAULT, NULL, NULL);
 		    break;
 		case '\r':
-		    run_action(AnEnter, IA_DEFAULT, NULL, NULL);
+		    run_default_action(AnEnter, IA_DEFAULT, NULL, NULL);
 		    break;
 		case '\n':
-		    run_action(AnNewline, IA_DEFAULT, NULL, NULL);
+		    run_default_action(AnNewline, IA_DEFAULT, NULL, NULL);
 		    break;
 		default:
-		    key_ACharacter(buf, KT_STD, IA_DEFAULT);
+		    default_key_ACharacter(buf, KT_STD, IA_DEFAULT);
 		    break;
 	    } else {
-		key_ACharacter(buf, KT_STD, IA_DEFAULT);
+		default_key_ACharacter(buf, KT_STD, IA_DEFAULT);
 	    }
 	    return;
 	}
@@ -375,166 +435,166 @@ Default_xaction(Widget w _is_unused, XEvent *event, String *params,
 	/* Pick some other reasonable defaults. */
 	switch (ks) {
 	case XK_Up:
-	    run_action(AnUp, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnUp, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_Down:
-	    run_action(AnDown, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnDown, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_Left:
-	    run_action(AnLeft, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnLeft, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_Right:
-	    run_action(AnRight, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnRight, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_Insert:
 #if defined(XK_KP_Insert) /*[*/
 	case XK_KP_Insert:
 #endif /*]*/
-	    run_action(AnInsert, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnInsert, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_Delete:
-	    run_action(AnDelete, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnDelete, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_Home:
-	    run_action(AnHome, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnHome, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_End:
-	    run_action(AnFieldEnd, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnFieldEnd, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_Tab:
-	    run_action(AnTab, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnTab, IA_DEFAULT, NULL, NULL);
 	    break;
 #if defined(XK_ISO_Left_Tab) /*[*/
 	case XK_ISO_Left_Tab:
-	    run_action(AnBackTab, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnBackTab, IA_DEFAULT, NULL, NULL);
 	    break;
 #endif /*]*/
 	case XK_Clear:
-	    run_action(AnClear, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnClear, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_Sys_Req:
-	    run_action(AnSysReq, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnSysReq, IA_DEFAULT, NULL, NULL);
 	    break;
 #if defined(XK_EuroSign) /*[*/
 	case XK_EuroSign:
-	    run_action(AnKey, IA_DEFAULT, "euro", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "euro", NULL);
 	    break;
 #endif /*]*/
 
 #if defined(XK_3270_Duplicate) /*[*/
 	/* Funky 3270 keysyms. */
 	case XK_3270_Duplicate:
-	    run_action(AnDup, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnDup, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_3270_FieldMark:
-	    run_action(AnFieldMark, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnFieldMark, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_3270_Right2:
-	    run_action(AnRight2, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnRight2, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_3270_Left2:
-	    run_action(AnLeft2, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnLeft2, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_3270_BackTab:
-	    run_action(AnBackTab, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnBackTab, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_3270_EraseEOF:
-	    run_action(AnEraseEOF, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnEraseEOF, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_3270_EraseInput:
-	    run_action(AnEraseInput, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnEraseInput, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_3270_Reset:
-	    run_action(AnReset, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnReset, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_3270_PA1:
-	    run_action(AnPA, IA_DEFAULT, "1", NULL);
+	    run_default_action(AnPA, IA_DEFAULT, "1", NULL);
 	    break;
 	case XK_3270_PA2:
-	    run_action(AnPA, IA_DEFAULT, "2", NULL);
+	    run_default_action(AnPA, IA_DEFAULT, "2", NULL);
 	    break;
 	case XK_3270_PA3:
-	    run_action(AnPA, IA_DEFAULT, "3", NULL);
+	    run_default_action(AnPA, IA_DEFAULT, "3", NULL);
 	    break;
 	case XK_3270_Attn:
-	    run_action(AnAttn, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnAttn, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_3270_AltCursor:
-	    run_action(AnToggle, IA_DEFAULT, ResAltCursor, NULL);
+	    run_default_action(AnToggle, IA_DEFAULT, ResAltCursor, NULL);
 	    break;
 	case XK_3270_CursorSelect:
-	    run_action(AnCursorSelect, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnCursorSelect, IA_DEFAULT, NULL, NULL);
 	    break;
 	case XK_3270_Enter:
-	    run_action(AnEnter, IA_DEFAULT, NULL, NULL);
+	    run_default_action(AnEnter, IA_DEFAULT, NULL, NULL);
 	    break;
 #endif /*]*/
 
 	/* Funky APL keysyms. */
 	case XK_downcaret:
-	    run_action(AnKey, IA_DEFAULT, "apl_downcaret", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_downcaret", NULL);
 	    break;
 	case XK_upcaret:
-	    run_action(AnKey, IA_DEFAULT, "apl_upcaret", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_upcaret", NULL);
 	    break;
 	case XK_overbar:
-	    run_action(AnKey, IA_DEFAULT, "apl_overbar", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_overbar", NULL);
 	    break;
 	case XK_downtack:
-	    run_action(AnKey, IA_DEFAULT, "apl_downtack", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_downtack", NULL);
 	    break;
 	case XK_upshoe:
-	    run_action(AnKey, IA_DEFAULT, "apl_upshoe", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_upshoe", NULL);
 	    break;
 	case XK_downstile:
-	    run_action(AnKey, IA_DEFAULT, "apl_downstile", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_downstile", NULL);
 	    break;
 	case XK_underbar:
-	    run_action(AnKey, IA_DEFAULT, "apl_underbar", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_underbar", NULL);
 	    break;
 	case XK_jot:
-	    run_action(AnKey, IA_DEFAULT, "apl_jot", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_jot", NULL);
 	    break;
 	case XK_quad:
-	    run_action(AnKey, IA_DEFAULT, "apl_quad", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_quad", NULL);
 	    break;
 	case XK_uptack:
-	    run_action(AnKey, IA_DEFAULT, "apl_uptack", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_uptack", NULL);
 	    break;
 	case XK_circle:
-	    run_action(AnKey, IA_DEFAULT, "apl_circle", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_circle", NULL);
 	    break;
 	case XK_upstile:
-	    run_action(AnKey, IA_DEFAULT, "apl_upstile", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_upstile", NULL);
 	    break;
 	case XK_downshoe:
-	    run_action(AnKey, IA_DEFAULT, "apl_downshoe", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_downshoe", NULL);
 	    break;
 	case XK_rightshoe:
-	    run_action(AnKey, IA_DEFAULT, "apl_rightshoe", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_rightshoe", NULL);
 	    break;
 	case XK_leftshoe:
-	    run_action(AnKey, IA_DEFAULT, "apl_leftshoe", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_leftshoe", NULL);
 	    break;
 	case XK_lefttack:
-	    run_action(AnKey, IA_DEFAULT, "apl_lefttack", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_lefttack", NULL);
 	    break;
 	case XK_righttack:
-	    run_action(AnKey, IA_DEFAULT, "apl_righttack", NULL);
+	    run_default_action(AnKey, IA_DEFAULT, "apl_righttack", NULL);
 	    break;
 
 	default:
 	    if (ks >= XK_F1 && ks <= XK_F24) {
 		snprintf(buf, sizeof(buf), "%ld", ks - XK_F1 + 1);
-		run_action(AnPF, IA_DEFAULT, buf, NULL);
+		run_default_action(AnPF, IA_DEFAULT, buf, NULL);
 	    } else {
 		ucs4_t ucs4;
 
 		ucs4 = keysym2ucs(ks);
 		if (ucs4 != (ucs4_t)-1) {
-		    key_UCharacter(ucs4, KT_STD, IA_DEFAULT, false);
+		    default_key_UCharacter(ucs4, KT_STD, IA_DEFAULT, false);
 		} else {
-		    vctrace(TC_UI, " Default: dropped (unknown keysym)\n");
+		    vtrace(TC_KEYMAP, " Default(): dropped (no mapping)\n");
 		}
 	    }
 	    break;
@@ -543,10 +603,10 @@ Default_xaction(Widget w _is_unused, XEvent *event, String *params,
 
     case ButtonPress:
     case ButtonRelease:
-	vctrace(TC_UI, " Default: dropped (no action configured)\n");
+	vtrace(TC_KEYMAP, " Default(): dropped (no action configured)\n");
 	break;
     default:
-	vctrace(TC_UI, " Default: dropped (unknown event type)\n");
+	vtrace(TC_KEYMAP, " Default(): dropped (unknown event type)\n");
 	break;
     }
 }

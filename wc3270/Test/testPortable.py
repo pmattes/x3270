@@ -29,6 +29,7 @@
 
 import os
 import shutil
+from subprocess import run
 import sys
 import tempfile
 import unittest
@@ -42,8 +43,8 @@ class TestWc3270Portable(cti):
     # Start wc3270 with the supplied portable-mode options.
     def start_wc3270(self, executable: str, options: list[str]) -> tuple[int, Popen]:
         http_port, ts = unused_port()
-        self.assertEqual(0, os.system(
-            f'start "" conhost "{executable}" -httpd :{http_port} {" ".join(options)}'))
+        self.assertEqual(0, run(
+            f'start "" conhost "{executable}" -httpd :{http_port} {" ".join(options)}', shell=True).returncode)
         self.check_listen(http_port)
         ts.close()
         return http_port

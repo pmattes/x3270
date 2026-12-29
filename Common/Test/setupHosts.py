@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Copyright (c) 2021-2022 Paul Mattes.
+# Copyright (c) 2021-2026 Paul Mattes.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -30,6 +30,7 @@
 import sys
 import os
 import ctypes
+from subprocess import run
 
 marker = '# Entries for x3270 unit testing\n'
 test_hostname = 'x3270.unittest'
@@ -63,13 +64,13 @@ if __name__ == '__main__':
             exit(0)
         if sys.platform.startswith('win') and ctypes.windll.shell32.IsUserAnAdmin() == 0:
             # On Windows, elevate and run this script again.
-            assert 0 == os.system('powershell Common\\Test\\addhosts.ps1')
+            assert 0 == run(['powershell', 'Common\\Test\\addhosts.ps1']).returncode
             if present():
                 print(f"Done. To reverse, run '{sys.executable} -m {script} -reverse' {qual}.")
-                exit(1)
+                exit(0)
             else:
                 print('Failed.')
-                exit(0)
+                exit(1)
 
         # Edit the hosts file.
         if not sys.platform.startswith('win') and os.getuid() != 0:
@@ -89,13 +90,13 @@ if __name__ == '__main__':
             exit(0)
         if sys.platform.startswith('win') and ctypes.windll.shell32.IsUserAnAdmin() == 0:
             # On Windows, elevate and run this script again.
-            assert 0 == os.system('powershell Common\\Test\\rmhosts.ps1')
+            assert 0 == run(['powershell', 'Common\\Test\\rmhosts.ps1']).returncode
             if not present():
                 print('Done.')
-                exit(1)
+                exit(0)
             else:
                 print('Failed.')
-                exit(0)
+                exit(1)
 
         # Edit the hosts file.
         if not sys.platform.startswith('win') and os.getuid() != 0:

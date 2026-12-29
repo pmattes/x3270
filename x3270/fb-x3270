@@ -836,6 +836,8 @@ x3270.keymap.icelandic: \
 !
 x3270.errorPopup.title:				x3270 Error
 x3270.errorPopup*cancelButton.label:		Cancel
+x3270.errorRetryPopup.title:			x3270 Connection Error
+x3270.errorRetryPopup*cancelButton.label:	Cancel
 x3270.printerErrorPopup.title:			x3270 Printer Error
 x3270.childErrorPopup.title:			x3270 Child Process Error
 x3270.passwordPopup.title:			x3270 Password
@@ -865,7 +867,8 @@ x3270.passwordPopup.dialog*value*background:	white
 ! (COLOR)
 x3270.tracePopup.title:				x3270 Tracing
 x3270.tracePopup.dialog.label:			Enter Trace File Name
-x3270.tracePopup*confirmButton.label:		Trace
+x3270.tracePopup*confirmButton.label:		Trace All
+x3270.tracePopup*confirm2Button.label:		Trace Keymaps
 x3270.screenTracePopup.title:			x3270 Screen Save
 x3270.screenTracePopup*continuously.label:	Continuously
 x3270.screenTracePopup*once.label:		Once
@@ -1244,6 +1247,7 @@ x3270*dialog*foreground:			black
 !
 ! Fixed popup sizes
 x3270.errorPopup.width:				500
+x3270.errorRetryPopup.width:			500
 x3270.printerErrorPopup.width:			500
 x3270.childErrorPopup.width:			500
 x3270.infoPopup.width:				500
@@ -1255,8 +1259,8 @@ x3270.childInfoPopup.width:			500
 !x3270.keymapPopup.width:			300
 !x3270.oversizePopup.width:			300
 !x3270.printWindowPopup.width:			300
-!x3270.tracePopup.width:				300
-!x3270.executeActionPopup.width:			300
+!x3270.tracePopup.width:			300
+!x3270.executeActionPopup.width:		300
 !x3270.saveOptionsPopup.width:			300
 !x3270.passwordPopup.width:			300
 !
@@ -1266,6 +1270,7 @@ x3270.aboutCopyrightPopup*icon.foreground:	darkslateblue
 x3270.aboutConfigPopup*icon.foreground:		darkslateblue
 x3270.aboutStatusPopup*icon.foreground:		darkslateblue
 x3270.errorPopup*label.foreground:		firebrick
+x3270.errorRetryPopup*label.foreground:		firebrick
 x3270.printerErrorPopup*label.foreground:	firebrick
 x3270.childErrorPopup*label.foreground:		firebrick
 x3270.ftProgressPopup*filename.borderWidth:	2
@@ -1323,6 +1328,8 @@ x3270.keypadPopup.container.translations: #override \n\
 	<FocusOut>:			PA-Focus()\n\
 	:<Key>:				Default()
 x3270.errorPopup*translations:		#override \n\
+	<Key>Return:			PA-confirm()
+x3270.errorRetryPopup*translations:	#override \n\
 	<Key>Return:			PA-confirm()
 x3270.printerErrorPopup*translations:	#override \n\
 	<Key>Return:			PA-confirm()

@@ -667,7 +667,7 @@ xcheck_usage(XtActionProc action, Cardinal nargs, Cardinal nargs_min,
  * Trace the event that caused an action to be called.
  */
 #define KSBUF	256
-static void
+static tc_t
 trace_event(XEvent *event)
 {
     XKeyEvent *kevent;
@@ -678,7 +678,7 @@ trace_event(XEvent *event)
     XClientMessageEvent *cmevent;
     XExposeEvent *exevent;
     XVisibilityEvent *vevent;
-    const char *press = "Press";
+    const char *press = "";
     const char *direction = "Down";
     char dummystr[KSBUF+1];
     char *atom_name;
@@ -686,13 +686,15 @@ trace_event(XEvent *event)
     int state;
     const char *symname = "";
     const char *viz[3] = { "Unobscured", "PartiallyObscured", "FullyObscured" };
+    tc_t category = TC_UI;
 
     if (event == NULL) {
-	vctrace(TC_UI, " %s", ia_name[(int)ia_cause]);
+	vtrace(TC_UI, " %s", ia_name[(int)ia_cause]);
     } else switch (event->type) {
     case KeyRelease:
 	press = "Release";
     case KeyPress:
+	category = TC_KEYMAP;
 	kevent = (XKeyEvent *)event;
 	XLookupString(kevent, dummystr, KSBUF, &ks, NULL);
 	state = kevent->state;
@@ -711,13 +713,14 @@ trace_event(XEvent *event)
 	do {
 	    int was_ambiguous = ambiguous;
 
-	    vctrace(TC_UI, "%s ':%s<Key%s>%s'",
+	    vtrace(category, "%s '%s<Key%s>%s'",
 		    was_ambiguous? " or": "Event",
 		    key_symbolic_state(state, &ambiguous),
 		    press,
 		    symname);
 	} while (ambiguous);
 
+#if 0 /*[*/
 	/*
 	 * If the keysym is an alphanumeric ASCII character, show the
 	 * case-insensitive alternative, sans the colon.
@@ -727,20 +730,14 @@ trace_event(XEvent *event)
 	    do {
 		int was_ambiguous = ambiguous;
 
-		vctrace(TC_UI, " %s '%s<Key%s>%s'",
+		vtrace(category, " %s '%s<Key%s>%s'",
 			was_ambiguous? "or": "(case-insensitive:",
 			key_symbolic_state(state, &ambiguous),
 			press,
 			symname);
 	    } while (ambiguous);
-	    vtrace(")");
+	    vtrace(category, ")");
 	}
-#if defined(VERBOSE_EVENTS) /*[*/
-	vtrace("\nKey%s [state %s, keycode %d, keysym "
-		    "0x%lx \"%s\"]",
-		    press, key_state(kevent->state),
-		    kevent->keycode, ks,
-		    symname);
 #endif /*]*/
 	break;
     case ButtonRelease:
@@ -748,86 +745,81 @@ trace_event(XEvent *event)
 	direction = "Up";
 	/* fall through */
     case ButtonPress:
+	category = TC_KEYMAP;
 	bevent = (XButtonEvent *)event;
 	do {
 	    int was_ambiguous = ambiguous;
 
-	    vctrace(TC_UI, "%s '%s<Btn%d%s>'",
+	    vtrace(category, "%s '%s<Btn%d%s>'",
 		    was_ambiguous? " or": "Event",
 		    key_symbolic_state(bevent->state, &ambiguous),
 		    bevent->button,
 		    direction);
 	} while (ambiguous);
-#if defined(VERBOSE_EVENTS) /*[*/
-	vtrace("\nButton%s [state %s, button %d]",
-		press, key_state(bevent->state),
-		bevent->button);
-#endif /*]*/
 	break;
     case MotionNotify:
+	category = TC_KEYMAP;
 	mevent = (XMotionEvent *)event;
 	do {
 	    int was_ambiguous = ambiguous;
 
-	    vctrace(TC_UI, "%s '%s<Motion>'",
+	    vtrace(category, "%s '%s<Motion>'",
 		    was_ambiguous? " or": "Event",
 		    key_symbolic_state(mevent->state, &ambiguous));
 	} while (ambiguous);
-#if defined(VERBOSE_EVENTS) /*[*/
-	vtrace("\nMotionNotify [state %s]",
-		    key_state(mevent->state));
-#endif /*]*/
 	break;
     case EnterNotify:
-	vctrace(TC_UI, "EnterNotify");
+	vtrace(category, "EnterNotify");
 	break;
     case LeaveNotify:
-	vctrace(TC_UI, "LeaveNotify");
+	vtrace(category, "LeaveNotify");
 	break;
     case FocusIn:
-	vctrace(TC_UI, "FocusIn");
+	vtrace(category, "FocusIn");
 	break;
     case FocusOut:
-	vctrace(TC_UI, "FocusOut");
+	vtrace(category, "FocusOut");
 	break;
     case KeymapNotify:
-	vctrace(TC_UI, "KeymapNotify");
+	vtrace(category, "KeymapNotify");
 	break;
     case Expose:
 	exevent = (XExposeEvent *)event;
-	vctrace(TC_UI, "Expose [%dx%d+%d+%d]",
+	vtrace(category, "Expose [%dx%d+%d+%d]",
 		exevent->width, exevent->height, exevent->x, exevent->y);
 	break;
     case PropertyNotify:
-	vctrace(TC_UI, "PropertyNotify");
+	vtrace(category, "PropertyNotify");
 	break;
     case ClientMessage:
 	cmevent = (XClientMessageEvent *)event;
 	atom_name = XGetAtomName(display, (Atom)cmevent->data.l[0]);
-	vctrace(TC_UI, "ClientMessage [%s]",
+	vtrace(category, "ClientMessage [%s]",
 		(atom_name == NULL)? "(unknown)": atom_name);
 	break;
     case ConfigureNotify:
 	cevent = (XConfigureEvent *)event;
-	vctrace(TC_UI, "ConfigureNotify [%dx%d+%d+%d]",
+	vtrace(category, "ConfigureNotify [%dx%d+%d+%d]",
 		cevent->width, cevent->height, cevent->x, cevent->y);
 	break;
     case VisibilityNotify:
 	vevent = (XVisibilityEvent *)event;
 	if (vevent->state >= VisibilityUnobscured &&
 		vevent->state <= VisibilityFullyObscured) {
-	    vctrace(TC_UI, "VisibilityNotify [%s]", viz[vevent->state]);
+	    vtrace(category, "VisibilityNotify [%s]", viz[vevent->state]);
 	} else {
-	    vctrace(TC_UI, "VisibilityNotify [%d]", vevent->state);
+	    vtrace(category, "VisibilityNotify [%d]", vevent->state);
 	}
 	break;
     default:
-	vctrace(TC_UI, "Event %d", event->type);
+	vtrace(category, "Event %d", event->type);
 	break;
     }
     if (keymap_trace != NULL) {
-	vctrace(TC_UI, " via %s", keymap_trace);
+	vtrace(category, " via %s", keymap_trace);
     }
+
+    return category;
 }
 
 /*
@@ -837,21 +829,17 @@ static void
 xaction_ndebug(const char *aname, XEvent *event, String *params,
 	Cardinal *num_params)
 {
-    Cardinal i;
-
     if (!toggled(TRACING)) {
 	return;
     }
-    trace_event(event);
-    vctrace(TC_UI, " -> %s(", aname);
-    for (i = 0; i < *num_params; i++) {
-	vtrace("%s%s",
+    tc_t category = trace_event(event);
+    vtrace(category, " -> %s(", aname);
+    for (Cardinal i = 0; i < *num_params; i++) {
+	vtrace(category, "%s%s",
 		i? ", ": "",
 		qscatv(params[i]));
     }
-    vtrace(")\n");
-
-    trace_rollover_check();
+    vtrace(category, ")\n");
 }
 
 /*

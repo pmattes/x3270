@@ -1021,7 +1021,7 @@ static d8_t d8[] = {
 	0x00000e54, 0x00000e55, 0x00000e56, 0x00000e57,
 	0x00000e58, 0x00000e59, 0x00000e5a, 0x00000e5b,
 	0x00000e5b, 0x00000e5b, 0x00000e5b, 0x00000e5b } },
-    { "ascii-7", {
+    { ASCII7, {
 	0x00000000, 0x00000000, 0x00000000, 0x00000000,
 	0x00000000, 0x00000000, 0x00000000, 0x00000000,
 	0x00000000, 0x00000000, 0x00000000, 0x00000000,
@@ -1097,17 +1097,23 @@ static d8_t d8[] = {
 int
 display8_init(char *cset)
 {
-    int i;
+    /* iso10646-1 is easiest, but do we encounter is (as 8-bit) in practice? */
+    if (!strcasecmp(cset, "iso10646-1")) {
+	return ISO10646_IX;
+    }
 
-    for (i = 0; d8[i].cset; i++) {
+    /* Look for a specific match. */
+    for (int i = 0; d8[i].cset; i++) {
 	if (!strcasecmp(cset, d8[i].cset)) {
 	    return i;
 	}
     }
-    if (!strcasecmp(cset, "iso10646-1")) {
-	return ISO10646_IX;
+
+    /* Default to ASCII-7, while avoiding infinite recursion in case the d8 table has been corrupted. */
+    if (!strcasecmp(cset, ASCII7)) {
+	return -1;
     }
-    return -1;
+    return display8_init(ASCII7);
 }
 
 /*

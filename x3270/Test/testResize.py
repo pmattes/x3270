@@ -50,14 +50,10 @@ class TestX3270Resize(cti):
             self.check_listen(x3270_port)
             ts.close()
 
-            # Resize it.
+            # Attempt to resize it.
             r = self.get(f'http://127.0.0.1:{x3270_port}/3270/rest/json/Set(model,2,oversize,100x100,extendedDataStream,false)')
-            self.assertTrue(r.ok)
-
-            # Make sure oversize failed, because we also turned off extendedDataStream.
-            r = self.get(f'http://127.0.0.1:{x3270_port}/3270/rest/json/Set(oversize)')
-            self.assertTrue(r.ok)
-            self.assertEqual('', r.json()['result'][0])
+            self.assertFalse(r.ok)
+            self.assertEqual('Cannot set oversize without extendedDataStream=true', r.json()['result'][0])
 
             # Wait for the process to exit.
             self.get(f'http://127.0.0.1:{x3270_port}/3270/rest/json/Quit()')

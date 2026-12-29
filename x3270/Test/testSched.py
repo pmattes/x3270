@@ -109,9 +109,11 @@ class TestX3270Sched(cti):
         result = [line.split()[-1].replace("'", '') for line in filtered]
         self.assertEqual(2 * count, len(filtered))
         percent_runs = self.check_pairs(result, '350', 'true')
-        # print('percent_runs', percent_runs)
         self.assertGreater(percent_runs, 60)
-        os.unlink(tracefile)
+        if 'SAVETRACE' in os.environ:
+            print('tracefile:', tracefile)
+        else:
+            os.unlink(tracefile)
 
 if __name__ == '__main__':
     unittest.main()

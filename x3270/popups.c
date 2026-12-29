@@ -38,6 +38,7 @@
 
 #include <X11/Shell.h>
 #include <X11/StringDefs.h>
+#include <X11/Xatom.h>
 #include <X11/Xaw/Command.h>
 #include <X11/Xaw/Dialog.h>
 #include <X11/Xaw/Form.h>
@@ -80,9 +81,12 @@ static ioid_t info_id = NULL_IOID;
 
 static struct {		/* Error pop-up delay: */
     bool active;	/*  Is it active? */
-    char *text;		/*  Saved text */
-    pae_t type;		/*  Error type */
-} epd = { true, NULL, ET_OTHER };
+    char *text[ET_COUNT]; /*  Saved text */
+} epd = { .active = true };
+
+/* _NET_FRAME_EXTENTS */
+static bool got_net_frame_extents = false;
+static Dimension wm_left = 0, wm_right = 0, wm_top = 0, wm_bottom = 0;
 
 /*
  * General popup support
@@ -189,9 +193,7 @@ get_wm_type(Window w)
 	return WMT_TRANS;
     }
 
-#if defined(POPUP_DEBUG) /*[*/
-    printf("Unknown window manager type -- three or more windows added\n");
-#endif /*]*/
+    vtrace(TC_UI, "get_wm_type: Unknown window manager type -- three or more windows added\n");
 	
     return WMT_UNKNOWN;
 }
@@ -250,6 +252,12 @@ dequeue_and_free_want(want_t *wx)
     XtFree((XtPointer)wx);
 }
 
+/**
+ * @brief Timeout callback after initial pop-up placement.
+ *
+ * @param[in] closure	Pop-up placement type
+ * @param[in] id	Unused
+ */
 static void
 popup_move_again(XtPointer closure, XtIntervalId *id _is_unused)
 {
@@ -257,15 +265,10 @@ popup_move_again(XtPointer closure, XtIntervalId *id _is_unused)
     Position x, y;
 
     XtVaGetValues(wx->w, XtNx, &x, XtNy, &y, NULL);
-#if defined(POPUP_DEBUG) /*[*/
-    printf("popup_move_again: want x=%d got x=%d, want y=%d, got y=%d\n",
-	    wx->x, x,
-	    wx->y, y);
-#endif /*]*/
+    vtrace(TC_UI, "popup_move_again: want +%d+%d got +%d+%d\n",
+	    wx->x, wx->y, x, y);
 
     if (x != wx->x || y != wx->y) {
-	Position tl_x, tl_y;
-	Dimension tl_width, tl_height;
 	Dimension popup_width;
 
 	/*
@@ -276,16 +279,26 @@ popup_move_again(XtPointer closure, XtIntervalId *id _is_unused)
 	 */
 	wm_width = x - wx->x;
 	wm_height = y - wx->y;
-#if defined(POPUP_DEBUG) /*[*/
-	printf("popup_move_again: wm width=%u height=%u\n", wm_width, wm_height);
-#endif /*]*/
+	vtrace(TC_UI, "popup_move_again: wm added +%u+%u\n", wm_width, wm_height);
 
-	XtVaGetValues(toplevel, XtNx, &tl_x, XtNy, &tl_y,
-		XtNwidth, &tl_width, XtNheight, &tl_height, NULL);
+	/* Save the result. */
+	wm_top = wm_height;
+	wm_left = wm_bottom = wm_right = wm_width;
+	got_net_frame_extents = true;
+
+	Position tl_x, tl_y;
+	Dimension tl_width, tl_height;
+	XtVaGetValues(toplevel,
+		XtNx, &tl_x,
+		XtNy, &tl_y,
+		XtNwidth, &tl_width,
+		XtNheight, &tl_height,
+		NULL);
 
 	switch (wx->p) {
 	case Bottom:
-	    x = tl_x - wm_width;
+	    XtVaGetValues(wx->w, XtNwidth, &popup_width, NULL);
+	    x = (tl_x - wm_width) + (tl_width - popup_width) / 2;
 	    y = tl_y + tl_height + wm_width;
 	    break;
 	case Left:
@@ -306,14 +319,58 @@ popup_move_again(XtPointer closure, XtIntervalId *id _is_unused)
 	    return;
 	}
 
-#if defined(POPUP_DEBUG) /*[*/
-	printf("popup_move_again:  re-setting x=%d y=%d\n", x, y);
-#endif /*]*/
+	vtrace(TC_UI, "popup_move_again:  re-setting to +%d+%d\n", x, y);
 	XtVaSetValues(wx->w, XtNx, x, XtNy, y, NULL);
     }
 
     /* Dequeue and free. */
     dequeue_and_free_want(wx);
+}
+
+/**
+ * @brief Check for _NET_FRAME_EXTENTS
+ *
+ * @returns true if _NET_FRAME_EXTENTS values now in wm_xxx
+ */
+static bool
+check_net_frame_extents(void)
+{
+    static bool initted = false;
+
+    if (initted) {
+	return got_net_frame_extents;
+    }
+    initted = true;
+
+    if (ut_getenv("NO_NET_FRAME_EXTENTS") != NULL) {
+	return (got_net_frame_extents = false);
+    }
+
+    Atom prop = XInternAtom(display, "_NET_FRAME_EXTENTS", False);
+    Atom actual_type;
+    int actual_format;
+    unsigned long nitems, bytes_after;
+    unsigned char *data = NULL;
+    int rc = XGetWindowProperty(display, XtWindow(toplevel),
+	    prop, 0, 4, False, XA_CARDINAL,	/* NET_FRAME_EXTENTS, offset 0, 4 elements, don't delete, CARDINALs */
+	    &actual_type, &actual_format, &nitems, &bytes_after, &data);
+    if (rc == Success && actual_type == XA_CARDINAL && actual_format == 32 && nitems == 4) {
+	got_net_frame_extents = true;
+	long *extents = (long *)data;
+	wm_left   = extents[0];
+	wm_right  = extents[1];
+	wm_top    = extents[2];
+	wm_bottom = extents[3];
+	vtrace(TC_UI, "place_popup: toplevel _NET_FRAME_EXTENTS left %u right %u top %u bottom %u\n",
+		wm_left, wm_right, wm_top, wm_bottom);
+    }
+    if (data) {
+	XFree(data);
+    }
+    wm_width = wm_left;
+    wm_height = wm_top;
+
+    return got_net_frame_extents;
 }
 
 /* Place a newly popped-up shell */
@@ -322,9 +379,9 @@ place_popup(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
 {
     wm_type_t wm_type;
     Dimension width, height;
-    Position x = 0, y = 0;
-    Position xnew, ynew;
-    Dimension win_width, win_height;
+    Position tl_x = 0, tl_y = 0;
+    Dimension tl_width, tl_height;
+    Position want_x, want_y;
     Dimension popup_width, popup_height;
     enum placement p = *(enum placement *)client_data;
     XWindowAttributes twa, pwa;
@@ -347,24 +404,24 @@ place_popup(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
 	    XtNmaxWidth, width,
 	    NULL);
 
-    XtVaGetValues(toplevel, XtNx, &x, XtNy, &y, XtNwidth, &win_width,
-	    XtNheight, &win_height, NULL);
-    if (x < 0 || y < 0) {
+    XtVaGetValues(toplevel,
+	    XtNx, &tl_x,
+	    XtNy, &tl_y,
+	    XtNwidth, &tl_width,
+	    XtNheight, &tl_height,
+	    NULL);
+    if (tl_x < 0 || tl_y < 0) {
 	return;
     }
 
     wm_type = get_wm_type(XtWindow(w));
 
-#if defined(POPUP_DEBUG) /*[*/
-    printf("place_popup: toplevel x=%d y=%d width=%u height=%u\n",
-	    x, y, win_width, win_height);
-#endif /*]*/
+    vtrace(TC_UI, "place_popup: toplevel %ux%u+%d+%d\n", tl_width, tl_height, tl_x, tl_y);
 
     switch (wm_type) {
     case WMT_ROOT:
-#if defined(POPUP_DEBUG) /*[*/
-	printf("place_popup: parent is root\n");
-#endif /*]*/
+	vtrace(TC_UI, "place_popup: parent is root\n");
+	check_net_frame_extents();
 	break;
     default:
     case WMT_SIMPLE:
@@ -381,141 +438,157 @@ place_popup(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
 		XtNwidth, &popup_width,
 		XtNheight, &popup_height,
 		NULL);
-#if defined(POPUP_DEBUG) /*[*/
-	printf("place_popup: Center: popup width=%u height=%u\n",
-		popup_width, popup_height);
-#endif /*]*/
-	xnew = x + (win_width-popup_width) / (unsigned) 2;
-	if (xnew < 0) {
-	    xnew = 0;
+	vtrace(TC_UI, "place_popup: Center: popup is %ux%u\n", popup_width, popup_height);
+	want_x = tl_x + (tl_width-popup_width) / (unsigned) 2;
+	if (want_x < 0) {
+	    want_x = 0;
 	}
-	ynew = y + (win_height-popup_height) / (unsigned) 2;
-	if (ynew < 0) {
-	    ynew = 0;
+	want_y = tl_y + (tl_height-popup_height) / (unsigned) 2;
+	if (want_y < 0) {
+	    want_y = 0;
 	}
-#if defined(POPUP_DEBUG) /*[*/
-	printf("place_popup: Center: setting x=%d y=%d\n", xnew, ynew);
-#endif /*]*/
-	XtVaSetValues(w, XtNx, xnew, XtNy, ynew, NULL);
+	vtrace(TC_UI, "place_popup: Center: setting +%d+%d\n", want_x, want_y);
+	XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	break;
     case Bottom:
 	switch (wm_type) {
 	case WMT_ROOT:
-	    XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
-	    /* Measure what the window manager does. */
-	    wx = (want_t *)XtMalloc(sizeof(want_t));
-	    wx->w = w;
-	    wx->x = x;
-	    wx->y = y;
-	    wx->p = p;
-	    wx->timeout_id = XtAppAddTimeOut(appcontext, 250, popup_move_again,
-		    (XtPointer)wx);
-	    wx->next = wants;
-	    wants = wx;
+	    if (got_net_frame_extents) {
+		XtVaGetValues(w, XtNwidth, &popup_width, NULL);
+		want_x = (tl_x - wm_width) + (tl_width - popup_width) / 2;
+		want_y = tl_y + tl_height + wm_width;
+		vtrace(TC_UI, "place_popup: Right/root: setting +%d+%d one-shot\n", want_x, want_y);
+		XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
+	    } else {
+		vtrace(TC_UI, "place_popup: Bottom/root: setting +%d+%d with timer\n", tl_x, tl_y);
+		XtVaSetValues(w, XtNx, tl_x, XtNy, tl_y, NULL);
+		/* Measure what the window manager does. */
+		wx = (want_t *)XtMalloc(sizeof(want_t));
+		wx->w = w;
+		wx->x = tl_x;
+		wx->y = tl_y;
+		wx->p = p;
+		wx->timeout_id = XtAppAddTimeOut(appcontext, 250, popup_move_again, (XtPointer)wx);
+		wx->next = wants;
+		wants = wx;
+	    }
 	    break;
 	default:
 	case WMT_SIMPLE:
 	    /* Do it precisely. */
-	    x = twa.x;
-	    y = twa.y + twa.height;
-#if defined(POPUP_DEBUG) /*[*/
-	    printf("setting x %d y %d\n", x, y);
-#endif /*]*/
-	    XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
+	    want_x = twa.x;
+	    want_y = twa.y + twa.height;
+	    vtrace(TC_UI, "place_popup: Bottom/simple: setting +%d+%d\n", want_x, want_y);
+	    XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	    break;
 	}
 	break;
     case Left:
 	switch (wm_type) {
 	case WMT_ROOT:
-	    XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
-	    wx = (want_t *)XtMalloc(sizeof(want_t));
-	    wx->w = w;
-	    wx->x = x;
-	    wx->y = y;
-	    wx->p = p;
-	    wx->timeout_id = XtAppAddTimeOut(appcontext, 250, popup_move_again,
-		    (XtPointer)wx);
-	    wx->next = wants;
-	    wants = wx;
+	    if (got_net_frame_extents) {
+		XtVaGetValues(w, XtNwidth, &popup_width, NULL);
+		want_x = tl_x - (3 * wm_width) - popup_width;
+		want_y = tl_y - wm_height;
+		vtrace(TC_UI, "place_popup: Left/root: setting +%d+%d one-shot\n", want_x, want_y);
+		XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
+	    } else {
+		vtrace(TC_UI, "place_popup: Left/root: setting +%d+%d with timer\n", tl_x, tl_y);
+		XtVaSetValues(w, XtNx, tl_x, XtNy, tl_y, NULL);
+		wx = (want_t *)XtMalloc(sizeof(want_t));
+		wx->w = w;
+		wx->x = tl_x;
+		wx->y = tl_y;
+		wx->p = p;
+		wx->timeout_id = XtAppAddTimeOut(appcontext, 250, popup_move_again, (XtPointer)wx);
+		wx->next = wants;
+		wants = wx;
+	    }
 	    break;
 	default:
 	case WMT_SIMPLE:
 	    XtVaGetValues(w, XtNwidth, &popup_width, NULL);
-	    x = twa.x - popup_width - (twa.width - main_width);
-	    y = twa.y;
-#if defined(POPUP_DEBUG) /*[*/
-	    printf("place_popup: setting x=%d y=%d\n", x, y);
-#endif /*]*/
-	    XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
+	    want_x = twa.x - popup_width - (twa.width - main_width);
+	    want_y = twa.y;
+	    vtrace(TC_UI, "place_popup: Left/simple: setting +%d+%d\n", want_x, want_y);
+	    XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	    break;
 	case WMT_TRANS:
 	    XtVaGetValues(w, XtNwidth, &popup_width, NULL);
-	    x = x - popup_width - (2 * pwa.x);
-	    y = y - pwa.y;
-#if defined(POPUP_DEBUG) /*[*/
-	    printf("place_popup: setting x=%d y=%d\n", x, y);
-#endif /*]*/
-	    XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
+	    want_x = tl_x - popup_width - (2 * pwa.x);
+	    want_y = tl_y - pwa.y;
+	    vtrace(TC_UI, "place_popup: Left/trans: setting +%d+%d\n", want_x, want_y);
+	    XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	    break;
 	}
 	break;
     case Right:
 	switch (wm_type) {
 	case WMT_ROOT:
-	    XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
-	    wx = (want_t *)XtMalloc(sizeof(want_t));
-	    wx->w = w;
-	    wx->x = x;
-	    wx->y = y;
-	    wx->p = p;
-	    wx->timeout_id = XtAppAddTimeOut(appcontext, 250, popup_move_again,
-		    (XtPointer)wx);
-	    wx->next = wants;
-	    wants = wx;
+	    if (got_net_frame_extents) {
+		want_x = tl_x + wm_left + tl_width;
+		want_y = tl_y - wm_top;
+		vtrace(TC_UI, "place_popup: Right/root: setting +%d+%d one-shot\n", want_x, want_y);
+		XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
+	    } else {
+		vtrace(TC_UI, "place_popup: Right/root: setting +%d+%d with timer\n", tl_x, tl_y);
+		XtVaSetValues(w, XtNx, tl_x, XtNy, tl_y, NULL);
+		wx = (want_t *)XtMalloc(sizeof(want_t));
+		wx->w = w;
+		wx->x = tl_x;
+		wx->y = tl_y;
+		wx->p = p;
+		wx->timeout_id = XtAppAddTimeOut(appcontext, 250, popup_move_again,
+			(XtPointer)wx);
+		wx->next = wants;
+		wants = wx;
+	    }
 	    break;
 	default:
 	case WMT_SIMPLE:
-	    x = twa.x + twa.width;
-	    y = twa.y;
-#if defined(POPUP_DEBUG) /*[*/
-	    printf("place_popup: setting x=%d y=%d\n", x, y);
-#endif /*]*/
-	    XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
+	    want_x = twa.x + twa.width;
+	    want_y = twa.y;
+	    vtrace(TC_UI, "place_popup: Right/simple: setting +%d+%d\n", want_x, want_y);
+	    XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	    break;
 	case WMT_TRANS:
-	    x = x + win_width + (2 * pwa.x);
-	    y = y - pwa.y;
-#if defined(POPUP_DEBUG) /*[*/
-	    printf("place_popup: setting x=%d y=%d\n", x, y);
-#endif /*]*/
-	    XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
+	    want_x = tl_x + tl_width + (2 * pwa.x);
+	    want_y = tl_y - pwa.y;
+	    vtrace(TC_UI, "place_popup: Right/trans: setting +%d+%d\n", want_x, want_y);
+	    XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	    break;
 	}
 	break;
     case InsideRight:
 	switch (wm_type) {
 	case WMT_ROOT:
-	    XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
-	    wx = (want_t *)XtMalloc(sizeof(want_t));
-	    wx->w = w;
-	    wx->x = x;
-	    wx->y = y;
-	    wx->p = p;
-	    wx->timeout_id = XtAppAddTimeOut(appcontext, 250, popup_move_again,
-		    (XtPointer)wx);
-	    wx->next = wants;
-	    wants = wx;
+	    if (got_net_frame_extents) {
+		XtVaGetValues(w, XtNwidth, &popup_width, NULL);
+		want_x = tl_x - (2 * wm_width) + tl_width - popup_width;
+		want_y = tl_y + menubar_qheight(tl_width);
+		vtrace(TC_UI, "place_popup: InsideRight/root: setting +%d+%d one-shot\n", want_x, want_y);
+		XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
+	    } else {
+		vtrace(TC_UI, "place_popup: InsideRight/root: setting +%d+%d with timer\n", tl_x, tl_y);
+		XtVaSetValues(w, XtNx, tl_x, XtNy, tl_y, NULL);
+		wx = (want_t *)XtMalloc(sizeof(want_t));
+		wx->w = w;
+		wx->x = tl_x;
+		wx->y = tl_y;
+		wx->p = p;
+		wx->timeout_id = XtAppAddTimeOut(appcontext, 250, popup_move_again,
+			(XtPointer)wx);
+		wx->next = wants;
+		wants = wx;
+	    }
 	    break;
 	default:
 	case WMT_SIMPLE:
 	    XtVaGetValues(w, XtNwidth, &popup_width, NULL);
-	    x = twa.x + win_width - popup_width;
-	    y = twa.y + menubar_qheight(win_width) + (y - twa.y);
-#if defined(POPUP_DEBUG) /*[*/
-	    printf("place_popup: setting x=%d y=%d\n", x, y);
-#endif /*]*/
-	    XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
+	    want_x = twa.x + tl_width - popup_width;
+	    want_y = twa.y + menubar_qheight(tl_width) + (tl_y - twa.y);
+	    vtrace(TC_UI, "place_popup: InsideRight/simple: setting +%d+%d\n", want_x, want_y);
+	    XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	}
 	break;
     }
@@ -594,9 +667,9 @@ void
 move_popup(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
 {
     wm_type_t wm_type = get_wm_type(XtWindow(w));
-    Position x = 0, y = 0;
-    Position xnew, ynew;
-    Dimension win_width, win_height;
+    Position tl_x = 0, tl_y = 0;
+    Position want_x, want_y;
+    Dimension tl_width, tl_height;
     Dimension popup_width, popup_height;
     enum placement p = *(enum placement *)client_data;
     XWindowAttributes twa; /* toplevel parent window attributes */
@@ -608,8 +681,12 @@ move_popup(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
     dump_windows("toplevel", toplevel);
 #endif /*]*/
 
-    XtVaGetValues(toplevel, XtNx, &x, XtNy, &y, XtNwidth, &win_width,
-	    XtNheight, &win_height, NULL);
+    XtVaGetValues(toplevel,
+	    XtNx, &tl_x,
+	    XtNy, &tl_y,
+	    XtNwidth, &tl_width,
+	    XtNheight, &tl_height,
+	    NULL);
 
     switch (wm_type) {
     case WMT_ROOT:
@@ -617,10 +694,10 @@ move_popup(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
 #if defined(POPUP_DEBUG) /*[*/
 	printf("move_popup: parent is root\n");
 #endif /*]*/
-	twa.x = x - wm_width;
-	twa.y = y - wm_height;
-	twa.width = win_width + (2 * wm_width);
-	twa.height = win_height + wm_height + wm_width;
+	twa.x = tl_x - wm_width;
+	twa.y = tl_y - wm_height;
+	twa.width = tl_width + (2 * wm_width);
+	twa.height = tl_height + wm_height + wm_width;
 	break;
     default:
     case WMT_SIMPLE:
@@ -637,72 +714,62 @@ move_popup(Widget w, XtPointer client_data, XtPointer call_data _is_unused)
 		XtNwidth, &popup_width,
 		XtNheight, &popup_height,
 		NULL);
-	xnew = x + (win_width-popup_width) / (unsigned) 2;
-	if (xnew < 0) {
-	    xnew = 0;
+	want_x = tl_x + (tl_width - popup_width) / (unsigned) 2;
+	if (want_x < 0) {
+	    want_x = 0;
 	}
-	ynew = y + (win_height-popup_height) / (unsigned) 2;
-	if (ynew < 0) {
-	    ynew = 0;
+	want_y = tl_y + (tl_height - popup_height) / (unsigned) 2;
+	if (want_y < 0) {
+	    want_y = 0;
 	}
-#if defined(POPUP_DEBUG) /*[*/
-	printf("move_popup: Center: setting x=%d y=%d\n", xnew, ynew);
-#endif /*]*/
-	XtVaSetValues(w, XtNx, xnew, XtNy, ynew, NULL);
+	vtrace(TC_UI, "move_popup: Center: setting +%d+%d\n", want_x, want_y);
+	XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	break;
     case Bottom:
 	if (wm_type == WMT_TRANS) {
-	    /* x is unchanged */
-	    y = y + win_height;
+	    want_x = tl_x;
+	    want_y = tl_y + tl_height;
 	} else {
-	    x = twa.x;
-	    y = twa.y + twa.height;
+	    want_x = twa.x;
+	    want_y = twa.y + twa.height;
 	}
-#if defined(POPUP_DEBUG) /*[*/
-	printf("move_popup: Bottom: setting x=%d y=%d\n", x, y);
-#endif /*]*/
-	XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
+	vtrace(TC_UI, "move_popup: Bottom: setting +%d+%d\n", want_x, want_y);
+	XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	break;
     case Left:
 	XtVaGetValues(w, XtNwidth, &popup_width, NULL);
 	if (wm_type == WMT_TRANS) {
-	    x = x - popup_width - (2 * pwa.x);
-	    y = y - pwa.y;
+	    want_x = tl_x - popup_width - (2 * pwa.x);
+	    want_y = tl_y - pwa.y;
 	} else {
-	    x = twa.x - popup_width - (twa.width - main_width);
-	    y = twa.y;
+	    want_x = twa.x - popup_width - (twa.width - main_width);
+	    want_y = twa.y;
 	}
-#if defined(POPUP_DEBUG) /*[*/
-	printf("move_popup: Left: setting x=%d y=%d\n", x, y);
-#endif /*]*/
-	XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
+	vtrace(TC_UI, "move_popup: Left: setting +%d+%d\n", want_x, want_y);
+	XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	break;
     case Right:
 	if (wm_type == WMT_TRANS) {
-	    x = x + win_width + (2 * pwa.x);
-	    y = y - pwa.y;
+	    want_x = tl_x + tl_width + (2 * pwa.x);
+	    want_y = tl_y - pwa.y;
 	} else {
-	    x = twa.x + twa.width;
-	    y = twa.y;
+	    want_x = twa.x + twa.width;
+	    want_y = twa.y;
 	}
-#if defined(POPUP_DEBUG) /*[*/
-	printf("move_popup: Right: setting x=%d y=%d\n", x, y);
-#endif /*]*/
-	XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
+	vtrace(TC_UI, "move_popup: Right: setting +%d+%d\n", want_x, want_y);
+	XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	break;
     case InsideRight:
 	XtVaGetValues(w, XtNwidth, &popup_width, NULL);
 	if (wm_type == WMT_TRANS) {
-	    x = x + win_width - popup_width;
-	    y = y - pwa.y + menubar_qheight(win_width) + (pwa.y);
+	    want_x = tl_x + tl_width - popup_width;
+	    want_y = tl_y - pwa.y + menubar_qheight(tl_width) + (pwa.y);
 	} else {
-	    x = twa.x + win_width - popup_width;
-	    y = twa.y + menubar_qheight(win_width) + (y - twa.y);
+	    want_x = twa.x + tl_width - popup_width;
+	    want_y = twa.y + menubar_qheight(tl_width) + (tl_y - twa.y);
 	}
-#if defined(POPUP_DEBUG) /*[*/
-	printf("move_popup: InsideRight: setting x=%d y=%d\n", x, y);
-#endif /*]*/
-	XtVaSetValues(w, XtNx, x, XtNy, y, NULL);
+	vtrace(TC_UI, "move_popup: InsideRight: setting +%d+%d\n", want_x, want_y);
+	XtVaSetValues(w, XtNx, want_x, XtNy, want_y, NULL);
 	break;
     }
 }
@@ -1109,6 +1176,12 @@ static struct rop error_popup = {
     NULL, NULL, NULL, NULL,
     false, false, NULL
 };
+static struct rop error_retry_popup = {
+    "errorRetryPopup", XtGrabExclusive, true, true,
+    "first line\nsecond line\nthird line\nfourth line",
+    NULL, NULL, NULL, NULL,
+    false, false, NULL
+};
 static struct rop info_popup = {
     "infoPopup", XtGrabNonexclusive, false, false,
     "first line\nsecond line\nthird line",
@@ -1325,7 +1398,7 @@ static void
 stop_trying(void)
 {
     push_macro(AnSet "(" ResReconnect "=" ResFalse "," ResRetry "=" ResFalse ")");
-    popdown_an_error();
+    popdown_error_retry();
 }
 
 /* Redirect an error pop-up to stderr. */
@@ -1344,24 +1417,29 @@ glue_gui_error(pae_t type, const char *s)
 
     /* Handle delayed error pop-ups. */
     if (epd.active) {
-	epd.type = type;
-	Replace(epd.text, NewString(s));
+	Replace(epd.text[type], NewString(s));
 	return true;
     }
 
-    /* The error pop-up might have been destroyed by a rescale. */
+    /* The error pop-ups might have been destroyed by a rescale. */
     if (error_popup.shell == NULL) {
 	rop_init(&error_popup);
+    }
+    if (error_retry_popup.shell == NULL) {
+	rop_init(&error_retry_popup);
     }
 
     /* Pop up a dialog with a possible retry button. */
     if (type == ET_CONNECT) {
-	t = Asprintf("Connection failed%s:\n%s",
-		host_retry_mode? ", retrying": "", s);
+	t = Asprintf("Connection failed%s:\n%s", host_retry_mode? ", retrying": "", s);
     }
-    void (*abort_fn)(void) = (host_retry_mode && !appres.secure)? stop_trying: NULL;
+    void (*abort_fn)(void) = (type == ET_CONNECT && host_retry_mode && !appres.secure)? stop_trying: NULL;
     if (!ut_getenv("X3270ERRSTDERR")) {
-	popup_rop(&error_popup, abort_fn, (t != NULL)? t: s, NULL);
+	if (abort_fn != NULL) {
+	    popup_rop(&error_retry_popup, abort_fn, (t != NULL)? t: s, NULL);
+	} else {
+	    popup_rop(&error_popup, NULL, (t != NULL)? t: s, NULL);
+	}
     } else {
 	ut_stderr_popup(t? t: s);
     }
@@ -1372,16 +1450,15 @@ glue_gui_error(pae_t type, const char *s)
     return true;
 }
 
-/* Pop down an error dialog. */
+/* Pop down the connect error + retry dialog. */
 void
-popdown_an_error(void)
+popdown_error_retry(void)
 {
-    if (epd.active && epd.text != NULL) {
-	Replace(epd.text, NULL);
-	return;
+    if (epd.active && epd.text[ET_CONNECT] != NULL) {
+	Replace(epd.text[ET_CONNECT], NULL);
     }
-    if (error_popup.visible) {
-	XtPopdown(error_popup.shell);
+    if (error_retry_popup.visible) {
+	XtPopdown(error_retry_popup.shell);
     }
 }
 
@@ -1390,9 +1467,11 @@ void
 error_popup_resume(void)
 {
     epd.active = false;
-    if (epd.text != NULL) {
-	popup_an_xerror(epd.type, "%s", epd.text);
-	Replace(epd.text, NULL);
+    for (int type = 0; type < ET_COUNT; type++) {
+	if (epd.text[type] != NULL) {
+	    popup_an_xerror(type, "%s", epd.text[type]);
+	    Replace(epd.text[type], NULL);
+	}
     }
 }
 
@@ -1517,7 +1596,13 @@ child_popup_init(void)
 bool
 error_popup_visible(void)
 {
-    return (epd.active && epd.text != NULL) || error_popup.visible;
+    return error_popup.visible || (epd.active && epd.text[ET_OTHER] != NULL);
+}
+
+bool
+error_retry_popup_visible(void)
+{
+    return error_retry_popup.visible || (epd.active && epd.text[ET_CONNECT] != NULL);
 }
 
 /*
@@ -1568,6 +1653,7 @@ popups_move(void)
 {
     static struct rop *rops[] = {
 	&error_popup,
+	&error_retry_popup,
 	&info_popup,
 	&printer_error_popup,
 	&printer_info_popup,

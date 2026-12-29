@@ -214,11 +214,11 @@ idle_in3270(bool in3270 _is_unused)
 static void
 idle_timeout(ioid_t id _is_unused)
 {
-    vtrace("Idle timeout\n");
+    vtrace(TC_INFRA, "Idle timeout\n");
     idle_ticking = false;
     if (ft_state != FT_NONE) {
 	/* Should not happen, but just in case. */
-	vtrace("File transfer in progress, ignoring\n");
+	vtrace(TC_INFRA, "File transfer in progress, ignoring\n");
 	return;
     } else {
 	push_idle(idle_command);
@@ -246,7 +246,7 @@ reset_idle_timer(void)
 	    idle_ms_now -= random() % (idle_ms / 10L);
 	}
 #if defined(DEBUG_IDLE_TIMEOUT) /*[*/
-	vtrace("Setting idle timeout to %lu\n", idle_ms_now);
+	vtrace(TC_INFRA, "Setting idle timeout to %lu\n", idle_ms_now);
 #endif /*]*/
 	idle_id = AddTimeOut(idle_ms_now, idle_timeout);
 	idle_ticking = true;
@@ -332,7 +332,7 @@ static void
 idle_data(task_cbh handle, const char *buf, size_t len, bool success)
 {
     if (handle != (tcb_t *)&idle_cb) {
-	vtrace("idle_data: no match\n");
+	vtrace(TC_INFRA, "idle_data: no match\n");
 	return;
     }
 
@@ -352,7 +352,7 @@ static bool
 idle_done(task_cbh handle, bool success, bool abort)
 {
     if (handle != (tcb_t *)&idle_cb) {
-	vtrace("idle_data: no match\n");
+	vtrace(TC_INFRA, "idle_data: no match\n");
 	return true;
     }
 

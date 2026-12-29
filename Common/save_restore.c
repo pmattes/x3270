@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 Paul Mattes.
+ * Copyright (c) 2021-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -109,7 +109,7 @@ SaveInput_action(ia_t ia, unsigned argc, const char **argv)
     }
 
     if (!IN_3270) {
-	vtrace(AnSaveInput " not in 3270 mode, no-op\n");
+	vtrace(TC_INFRA, AnSaveInput " not in 3270 mode, no-op\n");
 	return true;
     }
 
@@ -200,7 +200,7 @@ RestoreInput_action(ia_t ia, unsigned argc, const char **argv)
     }
 
     if (!IN_3270 || kybdlock) {
-	vtrace(AnRestoreInput " not in 3270 mode or keyboard locked, no-op\n");
+	vtrace(TC_INFRA, AnRestoreInput " not in 3270 mode or keyboard locked, no-op\n");
 	return true;
     }
 

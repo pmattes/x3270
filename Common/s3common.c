@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1993-2024 Paul Mattes.
+ * Copyright (c) 1993-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -142,7 +142,7 @@ s3done(void *handle, bool success, json_t **json, char **out)
 {
     const char *prompt = task_cb_prompt(handle);
 
-    vtrace("Output for %s: %s/%s\n", task_cb_name(handle), prompt, success? PROMPT_OK: PROMPT_ERROR);
+    vtrace(TC_SCRIPT, "Output for %s: %s/%s\n", task_cb_name(handle), prompt, success? PROMPT_OK: PROMPT_ERROR);
 
     /* Print the prompt. */
     if (*json != NULL) {

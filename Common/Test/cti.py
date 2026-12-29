@@ -216,10 +216,10 @@ class sendserver():
         self.conn = None
         self.thread.join(timeout=2)
 
-def vgwrap(command, valgrind=True):
+def vgwrap(command, valgrind=True, ignore_traceall=False):
     '''Wrap a command in valgrind'''
     cmd = command
-    if 'TRACEALL' in os.environ and not '-trace' in command and command[0] != 'x3270if' and command[0] != 'tclsh':
+    if not ignore_traceall and 'TRACEALL' in os.environ and not '-trace' in command and command[0] != 'x3270if' and command[0] != 'tclsh':
         if command[0] == 'tcl3270':
             if '--' in command:
                 # Put -trace right after '--'.

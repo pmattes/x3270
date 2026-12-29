@@ -29,7 +29,7 @@
 
 import os
 import pathlib
-from subprocess import Popen
+from subprocess import Popen, run
 import sys
 import tempfile
 import unittest
@@ -42,8 +42,8 @@ class TestPrtodir(cti):
 
     # prtodir command line test
     def test_prtodir_cmdline(self):
-        self.assertNotEqual(0, os.system('prtodir 2>/dev/null'))
-        self.assertNotEqual(0, os.system('prtodir a b 2>/dev/null'))
+        self.assertNotEqual(0, run('prtodir 2>/dev/null', shell=True).returncode)
+        self.assertNotEqual(0, run('prtodir a b 2>/dev/null', shell=True).returncode)
 
     # prtodir basic test
     def test_prtodir_basic(self):
@@ -51,7 +51,7 @@ class TestPrtodir(cti):
         with tempfile.TemporaryDirectory() as tempdir:
             # Create 10 files.
             for i in range(10):
-                self.assertEqual(0, os.system(f'echo hello | prtodir {tempdir}'))
+                self.assertEqual(0, run(f'echo hello | prtodir {tempdir}', shell=True).returncode)
 
             # Make sure there are 10 of them.
             files = os.listdir(tempdir)

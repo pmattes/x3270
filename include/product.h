@@ -34,7 +34,6 @@
  */
 
 bool product_auto_oversize(void);			/* default false */
-bool product_has_defer(void);				/* default true */
 bool product_has_display(void); 			/* default false */
 bool product_has_known_color(void);			/* default true */
 #if defined(_WIN32) /*[*/

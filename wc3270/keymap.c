@@ -647,7 +647,7 @@ status_ret(char *s, struct keymap *k)
     }
 
     if (s != NULL && s != ignore) {
-	vctrace(TC_UI, " %s:%d -> %s\n", current_match->file, current_match->line, s);
+	vtrace(TC_KEYMAP, "%s:%d -> %s\n", current_match->file, current_match->line, s);
     }
     if ((current_match = k) == NULL) {
 	consumed = 0;
@@ -662,7 +662,7 @@ static ioid_t kto = NULL_IOID;
 static void
 key_timeout(ioid_t id _is_unused)
 {
-    vctrace(TC_UI, "Timeout, using shortest keymap match\n");
+    vtrace(TC_UI, "Timeout, using shortest keymap match\n");
     kto = NULL_IOID;
     current_match = timeout_match;
     push_keymap_action(status_ret(timeout_match->action, NULL));
@@ -675,7 +675,7 @@ ambiguous(struct keymap *k, int nc)
     struct keymap *j;
 
     if ((j = longer_match(k, nc)) != NULL) {
-	vctrace(TC_UI, " ambiguous keymap match, shortest is %s:%d, setting timeout\n",
+	vtrace(TC_UI, " ambiguous keymap match, shortest is %s:%d, setting timeout\n",
 		j->file, j->line);
 	timeout_match = k;
 	kto = AddTimeOut(500L, key_timeout);
@@ -737,7 +737,7 @@ lookup_key(unsigned long code, unsigned long state)
     int n_shortest = 0;
     int state_match = 0;
 
-    vctrace(TC_UI, "lookup_key(0x%08lx, 0x%lx)\n", code, state);
+    vtrace(TC_UI, "lookup_key(0x%08lx, 0x%lx)\n", code, state);
 
     /* If there's a timeout pending, cancel it. */
     if (kto != NULL_IOID) {
@@ -808,7 +808,7 @@ lookup_key(unsigned long code, unsigned long state)
 	    }
 	} else {
 	    /* Keep looking. */
-	    vctrace(TC_UI, " partial keymap match in %s:%d %s\n",
+	    vtrace(TC_UI, " partial keymap match in %s:%d %s\n",
 		current_match->file, current_match->line,
 		(n_shortest > 1)? " and other(s)": "");
 	    return status_ret(ignore, current_match);
@@ -841,7 +841,7 @@ lookup_key(unsigned long code, unsigned long state)
 
     /* Complain. */
     Beep(750, 150);
-    vctrace(TC_UI, " keymap lookup failure after partial match\n");
+    vtrace(TC_UI, " keymap lookup failure after partial match\n");
     return status_ret(ignore, NULL);
 }
 

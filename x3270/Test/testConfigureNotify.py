@@ -27,9 +27,8 @@
 #
 # x3270 ConfigureNotify tests
 
-import os
+import shutil
 from subprocess import Popen, run, check_output
-from time import sleep
 import unittest
 
 from Common.Test.cti import *
@@ -38,7 +37,7 @@ import x3270.Test.vfb as vfb
 
 @unittest.skipUnless(vfb.server_test(), vfb.no_server)
 @unittest.skipUnless(vfb.wm_test(), vfb.no_wm)
-@unittest.skipIf(os.system('import -h 2>/dev/null') != 256, 'ImageMagick needed for tests')
+@unittest.skipUnless(shutil.which('import'), 'ImageMagick needed for tests')
 @requests_timeout
 class TestX3270ConfigureNotify(cti):
 

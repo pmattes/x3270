@@ -82,7 +82,7 @@ login_data(task_cbh handle _is_unused, const char *buf, size_t len,
 	bool success)
 {
     if (handle != (tcb_t *)&login_cb) {
-	vtrace("login_data: no match\n");
+	vtrace(TC_INFRA, "login_data: no match\n");
 	return;
     }
 
@@ -102,7 +102,7 @@ static bool
 login_done(task_cbh handle _is_unused, bool success, bool abort)
 {
     if (handle != (tcb_t *)&login_cb) {
-	vtrace("login_done: no match\n");
+	vtrace(TC_INFRA, "login_done: no match\n");
 	return true;
     }
 

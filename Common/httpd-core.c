@@ -216,7 +216,7 @@ httpd_data_trace(httpd_t *h, const char *direction, const char *buf, size_t len,
     size_t j;
     size_t limit = trace_detail_enabled(TC_HTTPD)? len: BPL;
 
-    if (toggled(TRACING)) {
+    if (trace_enabled(TC_HTTPD)) {
 
 	if (limit > len) {
 	    limit = len;
@@ -224,32 +224,32 @@ httpd_data_trace(httpd_t *h, const char *direction, const char *buf, size_t len,
 	memset(linebuf, 0, BPL);
 	for (i = 0; i < limit; i++) {
 	    if (!(i % BPL)) {
-		vctrace(TC_HTTPD, "%s%s[%lu] 0x%04x",
+		vtrace(TC_HTTPD, "%s%s[%lu] 0x%04x",
 			i? "\n": "",
 			direction,
 			h->seq,
 			(unsigned)(*doffset + i));
 	    }
-	    vtrace(" %02x", (unsigned char)buf[i]);
+	    vtrace(TC_HTTPD, " %02x", (unsigned char)buf[i]);
 	    linebuf[i % BPL] = buf[i];
 
 	    /* Write out the ASCII for a full line. */
 	    if ((i % BPL) == BPL - 1) {
-		vtrace(" ");
+		vtrace(TC_HTTPD, " ");
 		for (j = 0; j < BPL; j++) {
-		    vtrace("%c", iscntrl(linebuf[j])? '.': linebuf[j]);
+		    vtrace(TC_HTTPD, "%c", iscntrl(linebuf[j])? '.': linebuf[j]);
 		}
 	    }
 	}
 
 	/* Write out the ASCII for a partial line. */
 	if (limit % BPL) {
-	    vtrace("%*s", (int)(((BPL - (limit % BPL)) * 3) + 1), "");
+	    vtrace(TC_HTTPD, "%*s", (int)(((BPL - (limit % BPL)) * 3) + 1), "");
 	    for (j = 0; j < limit % BPL; j++) {
-		vtrace("%c", iscntrl(linebuf[j])? '.': linebuf[j]);
+		vtrace(TC_HTTPD, "%c", iscntrl(linebuf[j])? '.': linebuf[j]);
 	    }
 	}
-	vtrace("\n");
+	vtrace(TC_HTTPD, "\n");
     }
 
     *doffset += len;
@@ -531,7 +531,7 @@ httpd_http_header(httpd_t *h, int status_code, bool do_close,
     request_t *r = &h->request;
     const char *a;
 
-    vctrace(TC_HTTPD, ">[%lu] Response: %d %s\n", h->seq, status_code,
+    vtrace(TC_HTTPD, ">[%lu] Response: %d %s\n", h->seq, status_code,
 	    status_text(status_code));
 
     httpd_print(h, HP_BUFFER, "HTTP/1.1 %d %s\n", status_code,
@@ -601,7 +601,7 @@ httpd_verror(httpd_t *h, errmode_t mode, content_t content_type,
 	httpd_http_header(h, status_code, mode <= ERRMODE_FATAL, content_type,
 		"");
     } else {
-	vctrace(TC_HTTPD, ">[%lu] Response: %d %s\n", h->seq, status_code,
+	vtrace(TC_HTTPD, ">[%lu] Response: %d %s\n", h->seq, status_code,
 		status_text(status_code));
     }
 
@@ -787,7 +787,7 @@ httpd_digest_request_line(httpd_t *h)
     errmode = ERRMODE_NON_HTTP;
 
     rq = r->request_buf;
-    vctrace(TC_HTTPD, "<[%lu] Request: %s\n", h->seq, rq);
+    vtrace(TC_HTTPD, "<[%lu] Request: %s\n", h->seq, rq);
 
     /*
      * We need to see something that looks like:
@@ -2089,7 +2089,7 @@ httpd_new(void *mhandle, const char *client_name)
     memset(h, 0, sizeof(*h));
     httpd_init_state(h, mhandle);
 
-    vctrace(TC_HTTPD, "<[%lu] New session from %s\n", h->seq, client_name);
+    vtrace(TC_HTTPD, "<[%lu] New session from %s\n", h->seq, client_name);
 
     return h;
 }
@@ -2176,7 +2176,7 @@ httpd_close(void *dhandle, const char *why)
 {
     httpd_t *h = dhandle;
 
-    vctrace(TC_HTTPD, ">[%lu] Close: %s\n", h->seq, why);
+    vtrace(TC_HTTPD, ">[%lu] Close: %s\n", h->seq, why);
 
     /* Wipe the existing request state. */
     httpd_free_request(&h->request);

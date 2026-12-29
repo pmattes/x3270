@@ -186,7 +186,7 @@ json_input(char *buf, bool *need_more)
 static void
 trace_stdin(const char *buf, size_t len, bool fake_newline)
 {
-    vctrace(TC_SCRIPT, "s3stdin got '%s%s'\n", sncatv(buf, len), fake_newline? "^J": "");
+    vtrace(TC_SCRIPT, "s3stdin got '%s%s'\n", sncatv(buf, len), fake_newline? "^J": "");
 }
 
 #if !defined(_WIN32) /*[*/
@@ -214,16 +214,16 @@ stdin_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	tv.tv_usec = 0;
 	ns = select(fileno(stdin) + 1, &rfds, NULL, NULL, &tv);
 	if (ns == 0) {
-	    vctrace(TC_SCRIPT, "s3stdin read blocked\n");
+	    vtrace(TC_SCRIPT, "s3stdin read blocked\n");
 	    return;
 	}
 
 	nr = read(fileno(stdin), &c, 1);
 	if (nr < 0) {
-	    vctrace(TC_SCRIPT, "s3stdin read error: %s\n", strerror(errno));
+	    vtrace(TC_SCRIPT, "s3stdin read error: %s\n", strerror(errno));
 	    x3270_exit(1);
 	} else if (nr == 0) {
-	    vctrace(TC_SCRIPT, "s3stdin EOF\n");
+	    vtrace(TC_SCRIPT, "s3stdin EOF\n");
 	    if (stdin_nr == 0) {
 		x3270_exit(0);
 	    } else {
@@ -274,11 +274,11 @@ stdin_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
     bool need_more = false;
 
     if (stdin_nr < 0) {
-	vctrace(TC_SCRIPT, "s3stdin read error: %s\n", strerror(stdin_errno));
+	vtrace(TC_SCRIPT, "s3stdin read error: %s\n", strerror(stdin_errno));
 	x3270_exit(1);
     }
     if (stdin_nr == 0) {
-	vctrace(TC_SCRIPT, "s3stdin EOF\n");
+	vtrace(TC_SCRIPT, "s3stdin EOF\n");
 	x3270_exit(0);
     }
 

@@ -31,7 +31,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
-import subprocess
+from subprocess import run, PIPE
 import sys
 import tempfile
 import unittest
@@ -61,9 +61,9 @@ class TestX3270a(unittest.TestCase):
             else:
                 env.pop('DPI', None)
 
-            result = subprocess.run(
+            result = run(
                 [sys.executable, script, *(arguments or [])],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                stdout=PIPE, stderr=PIPE, text=True,
                 env=env, check=False)
             return result
 

@@ -57,6 +57,7 @@
 #include "popups.h"
 #include "screen.h"
 #include "status.h"
+#include "trace.h"
 #include "utils.h"
 #include "xactions.h"
 #include "xkeypad.h"
@@ -625,7 +626,7 @@ void
 PA_KeymapTrace_xaction(Widget w _is_unused, XEvent *event _is_unused,
 	String *params, Cardinal *num_params)
 {
-    if (!toggled(TRACING) || *num_params != 2) {
+    if (!trace_enabled(TC_KEYMAP) || *num_params != 2) {
 	return;
     }
     Replace(keymap_trace, XtMalloc(strlen(params[0]) + 1 +
