@@ -126,7 +126,7 @@ init_child(bool suppress_stderr)
 	    return;
 	}
     }
-    vtrace("init_child: child_outpipe is %d %d\n", child_outpipe[0], child_outpipe[1]);
+    vtrace(TC_INFRA, "init_child: child_outpipe is %d %d\n", child_outpipe[0], child_outpipe[1]);
 
     /* Make sure their read ends are closed in child processes. */
     fcntl(child_outpipe[0], F_SETFD, 1);
@@ -460,7 +460,7 @@ cr_output(iosrc_t fd, ioid_t id)
     } else if (fd == cr_stderr.done_event) {
 	cr = &cr_stderr;
     } else {
-	vtrace("cr_output: unknown handle\n");
+	vtrace(TC_INFRA, "cr_output: unknown handle\n");
 	return;
     }
 

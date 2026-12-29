@@ -136,7 +136,7 @@ x3270_exit(int n)
     }
     x3270_exiting = true;
 
-    vtrace("Exiting with status %d\n", n);
+    vtrace(TC_INFRA, "Exiting with status %d\n", n);
 
     /* Set the exit code. */
     x3270_exit_code = n;

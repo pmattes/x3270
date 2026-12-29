@@ -87,10 +87,6 @@ static timeout_t *timeouts = NULL;
 ioid_t
 AddTimeOut(unsigned long interval_ms, tofn_t proc)
 {
-    if (interval_ms == 0) {
-	return AddDefer(proc);
-    }
-
     timeout_t *t_new;
     timeout_t *t;
     timeout_t *prev = NULL;
@@ -144,10 +140,6 @@ AddTimeOut(unsigned long interval_ms, tofn_t proc)
 void
 RemoveTimeOut(ioid_t timer)
 {
-    if (RemoveDefer(timer)) {
-	return;
-    }
-
     timeout_t *st = (timeout_t *)timer;
     timeout_t *t;
     timeout_t *prev = NULL;
@@ -189,7 +181,7 @@ compute_timeout(TIMEOUT_T *tmop, bool block)
 	    GET_TS(&now);
 #if defined(_WIN32) /*[*/
 	    if (now > timeouts->ts) {
-		vctrace(TC_SCHED, "Timeout(s) already expired\n");
+		vtrace(TC_SCHED, "Timeout(s) already expired\n");
 		*tmop = 0;
 	    } else {
 		*tmop = (DWORD)(timeouts->ts - now);
@@ -202,7 +194,7 @@ compute_timeout(TIMEOUT_T *tmop, bool block)
 		twait.tv_usec += MILLION;
 	    }
 	    if (twait.tv_sec < 0L) {
-		vctrace(TC_SCHED, "Timeout(s) already expired\n");
+		vtrace(TC_SCHED, "Timeout(s) already expired\n");
 		twait.tv_sec = twait.tv_usec = 0L;
 	    }
 # if defined(HAVE_POLL) /*[*/
@@ -215,7 +207,7 @@ compute_timeout(TIMEOUT_T *tmop, bool block)
 		 * there is no I/O pending and we end up spinning until the clock time
 		 * reaches the time of the first timeout.
 		 */
-		vctrace(TC_SCHED, "Timeout(s) less than 1ms\n");
+		vtrace(TC_SCHED, "Timeout(s) less than 1ms\n");
 		*tmop = 1;
 	    }
 # else /*][*/
@@ -269,7 +261,7 @@ process_timeouts(void)
 	    if (EXPIRED(t, now)) {
 		timeouts = t->next;
 		t->in_play = true;
-		vctrace(TC_SCHED, "Processing timeout\n");
+		vtrace(TC_SCHED, "Processing timeout\n");
 		(*t->proc)((ioid_t)t);
 #if defined(WIN32_HEAP_CHECK) /*[*/
 		assert(_heapchk() == _HEAPOK);

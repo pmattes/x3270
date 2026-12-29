@@ -184,7 +184,7 @@ screen_adapt(int want_model_num, bool want_ov_auto, int want_ov_rows, int want_o
 
 	    target_model_num = 2;
 	} else {
-	    vctrace(TC_UI, "screen_adapt: ignoring auto-oversize because the %s is too big\n", PROVIDER);
+	    vtrace(TC_UI, "screen_adapt: ignoring auto-oversize because the %s is too big\n", PROVIDER);
 	}
     } else if (target_ov_rows > 0 || target_ov_cols > 0) {
 	/*
@@ -206,10 +206,10 @@ screen_adapt(int want_model_num, bool want_ov_auto, int want_ov_rows, int want_o
 
     /* Trace what changed. */
     if (target_model_num != want_model_num) {
-	vctrace(TC_UI, "screen_adapt: model %d -> %d\n", want_model_num, target_model_num);
+	vtrace(TC_UI, "screen_adapt: model %d -> %d\n", want_model_num, target_model_num);
     }
     if (target_ov_cols != want_ov_cols || target_ov_rows != want_ov_rows) {
-	vctrace(TC_UI, "screen_adapt: oversize rows/cols %d/%d -> %d/%d\n",
+	vtrace(TC_UI, "screen_adapt: oversize rows/cols %d/%d -> %d/%d\n",
 		want_ov_auto? -1: want_ov_rows,
 		want_ov_auto? -1: want_ov_cols,
 		target_ov_rows,
@@ -292,7 +292,7 @@ set_status_row(int hard_rows, int emulator_rows)
     status_skip = line_over_oia? hard_rows - 2: 0;
     status_row = oia? hard_rows - 1: 0;
 
-    vctrace(TC_UI, "set_status_row: hard_rows %d emulator_rows %d -> status_skip %d status_row %d screen_yoffset %d\n",
+    vtrace(TC_UI, "set_status_row: hard_rows %d emulator_rows %d -> status_skip %d status_row %d screen_yoffset %d\n",
             hard_rows, emulator_rows, status_skip, status_row, screen_yoffset);
 }
 

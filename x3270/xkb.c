@@ -72,7 +72,7 @@ xkb_send(unsigned state)
         shift |= AltKeyDown;
     }
 
-    vctrace(TC_UI, "XKB state 0x%x\n", shift);
+    vtrace(TC_KYBD, "XKB state 0x%x\n", shift);
     shift_event(shift, false);
 }
 

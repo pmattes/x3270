@@ -29,6 +29,7 @@
 
 import filecmp
 import os
+from subprocess import run
 import sys
 import tempfile
 import time
@@ -69,7 +70,7 @@ class TestWc3270Smoke(cti):
 
             # Start wc3270.
             wc3270_dir, wc3270_path = self.find_in_path('wc3270.exe')
-            self.assertEqual(0, os.system(f'start conhost {wc3270_path} {sname}'))
+            self.assertEqual(0, run(f'start conhost {wc3270_path} {sname}', shell=True).returncode)
             self.check_listen(wc3270_port)
             ts.close()
             os.unlink(sname)
@@ -85,7 +86,7 @@ class TestWc3270Smoke(cti):
 
         # Make sure the image is correct.
         self.assertTrue(filecmp.cmp(name, 'wc3270/Test/ibmlink.bmp') or filecmp.cmp(name, 'wc3270/Test/ibmlink-notfront.bmp'),
-            f'{name} does not match wc3270/Test/ibmlink.bmp or wc3270/Test/ibmlink-notfront.tmp')
+            f'{name} does not match wc3270/Test/ibmlink.bmp or wc3270/Test/ibmlink-notfront.bmp')
         os.unlink(name)
 
 if __name__ == '__main__':

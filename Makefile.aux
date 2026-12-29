@@ -60,6 +60,8 @@ Webpage: program-src man FORCE
 Wiki:
 	$(MAKE) -C Wiki
 .PHONY: Wiki
+Wiki-update:
+	$(MAKE) -C Wiki install
 
 PROGRAMSRC = b3270-src.tgz c3270-src.tgz ibm_hosts-src.tgz lib-src.tgz \
 	mitm-src.tgz playback-src.tgz pr3287-src.tgz s3270-src.tgz \

@@ -53,10 +53,13 @@ class TestS3270ResourceHierarchy(cti):
                     opts += ['-set', 'user=from-set']
                 elif o == 'xrm' and xrm:
                     opts += ['-xrm', 's3270.user: from-xrm']
+            sname = None
             if session:
-                session_file.write(b's3270.user: from-session\n')
-                session_file.flush()
-                opts.append(session_file.name)
+                with tempfile.NamedTemporaryFile(suffix='.s3270', delete=False) as session_file:
+                    session_file.write(b's3270.user: from-session\n')
+                    session_file.flush()
+                    sname = session_file.name
+                opts.append(sname)
             # print('opts:', opts)
             s3270 = Popen(vgwrap(opts))
             self.children.append(s3270)
@@ -70,6 +73,9 @@ class TestS3270ResourceHierarchy(cti):
 
             # Wait for the process to exit.
             self.vgwait(s3270)
+
+            if sname:
+                os.unlink(sname)
 
             self.assertEqual(expected, r.json()['result'][0])
 
@@ -105,4 +111,4 @@ class TestS3270ResourceHierarchy(cti):
 
 if __name__ == '__main__':
     unittest.main()
-    
+

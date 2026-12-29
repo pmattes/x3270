@@ -141,7 +141,7 @@ class TestS3270OutputQueue(cti):
         ts.close()
 
         # Start s3270.
-        s3270 = Popen(vgwrap(['s3270', '-callback', str(cbport)]), stdin=DEVNULL, stdout=DEVNULL, stderr=PIPE)
+        s3270 = Popen(vgwrap(['s3270', '-callback', str(cbport), '-set', 'outputQueues=1M']), stdin=DEVNULL, stdout=DEVNULL, stderr=PIPE)
         self.children.append(s3270)
         cbsocket, _ = listensocket.accept()
         listensocket.close()

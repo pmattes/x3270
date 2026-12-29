@@ -46,7 +46,7 @@ void (*Warning_redirect)(const char *) = NULL;
 void
 Error(const char *s)
 {
-    vtrace("Error: %s\n", s);
+    vtrace(TC_INFRA, "Error: %s\n", s);
     if (Error_redirect != NULL) {
 	(*Error_redirect)(s);
 	return;
@@ -60,7 +60,7 @@ Error(const char *s)
 void
 Warning(const char *s)
 {
-    vtrace("Warning: %s\n", s);
+    vtrace(TC_INFRA, "Warning: %s\n", s);
     if (Warning_redirect != NULL) {
 	(*Warning_redirect)(s);
     } else {

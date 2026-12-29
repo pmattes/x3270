@@ -38,6 +38,7 @@
 #endif /*]*/
 #include "glue.h"
 #include "appres.h"
+#include "resources.h"
 #include "task.h"
 #include "timeouts.h"
 #include "trace.h"
@@ -128,7 +129,7 @@ add_socket_table(socket_t socket, long network_events)
     if (w != NULL) {
 	/* Existing socket. */
 	w->refcnt++;
-	vcdtrace(TC_SCHED, "wst inc refcnt socket S0x%lx event 0x%lx events %s\n",
+	vdtrace(TC_SCHED, "wst inc refcnt socket S0x%lx event 0x%lx events %s\n",
 		(unsigned long)(size_t)socket,
 		(unsigned long)(size_t)w->event,
 		sched_expand_network_events(network_events));
@@ -149,7 +150,7 @@ add_socket_table(socket_t socket, long network_events)
 	w->events_valid = false;
 	w->next = wst;
 	wst = w;
-	vcdtrace(TC_SCHED, "wst created socket S0x%lx event 0x%lx events %s\n",
+	vdtrace(TC_SCHED, "wst created socket S0x%lx event 0x%lx events %s\n",
 		(unsigned long)(size_t)socket,
 		(unsigned long)(size_t)w->event,
 		sched_expand_network_events(network_events));
@@ -163,7 +164,7 @@ remove_socket_table(HANDLE event)
 {
     wst_t *w, *prev = NULL;
 
-    vcdtrace(TC_SCHED, "wst remove event 0x%lx\n", (unsigned long)(size_t)event);
+    vdtrace(TC_SCHED, "wst remove event 0x%lx\n", (unsigned long)(size_t)event);
 
     for (w = wst; w != NULL; w = w->next) {
 	if (w->event == event) {
@@ -172,11 +173,11 @@ remove_socket_table(HANDLE event)
 	prev = w;
     }
     if (w == NULL) {
-	vctrace(TC_SCHED, " remove_socket_table: cannot find event\n");
+	vtrace(TC_SCHED, " remove_socket_table: cannot find event\n");
 	return;
     }
     if (!--w->refcnt) {
-	vcdtrace(TC_SCHED, " refcnt == 0, wst deleting event 0x%lx\n", (unsigned long)(size_t)w->event);
+	vdtrace(TC_SCHED, " refcnt == 0, wst deleting event 0x%lx\n", (unsigned long)(size_t)w->event);
 
 	/* Free the entry. */
 	CloseHandle(w->event);
@@ -188,7 +189,7 @@ remove_socket_table(HANDLE event)
 	memset(w, 0, sizeof(wst_t));
 	Free(w);
     } else {
-	vcdtrace(TC_SCHED, " refcnt != 0, wst not deleting event 0x%lx\n", (unsigned long)(size_t)w->event);
+	vdtrace(TC_SCHED, " refcnt != 0, wst not deleting event 0x%lx\n", (unsigned long)(size_t)w->event);
     }
 }
 #endif /*]*/
@@ -234,7 +235,7 @@ AddInputCommon(iosrc_t source, iofn_t fn, bool is_socket)
     ip->wait_index = -1;
     append_input(ip);
     inputs_changed = true;
-    vcdtrace(TC_SCHED, "AddInput 0x%lx\n", (unsigned long)(size_t)source);
+    vdtrace(TC_SCHED, "AddInput 0x%lx\n", (unsigned long)(size_t)source);
     return (ioid_t)ip;
 }
 
@@ -255,7 +256,7 @@ AddInputSocket(socket_t socket, long events, iofn_t fn)
 	events |= FD_WRITE;
     }
     event = add_socket_table(socket, events);
-    vcdtrace(TC_SCHED, "AddInputSocket S0x%lx 0x%lx %s\n", (unsigned long)(size_t)socket, (unsigned long)(size_t)event,
+    vdtrace(TC_SCHED, "AddInputSocket S0x%lx 0x%lx %s\n", (unsigned long)(size_t)socket, (unsigned long)(size_t)event,
 	    sched_expand_network_events(events));
     return AddInputCommon(event, fn, true);
 }
@@ -302,7 +303,7 @@ AddOutput(socket_t socket, iofn_t fn)
     ip->wait_index = -1;
     append_input(ip);
     inputs_changed = true;
-    vcdtrace(TC_SCHED, "AddOutput 0x%lx\n", (unsigned long)(size_t)ip->source);
+    vdtrace(TC_SCHED, "AddOutput 0x%lx\n", (unsigned long)(size_t)ip->source);
     return (ioid_t)ip;
 }
 
@@ -315,7 +316,7 @@ remove_common(ioid_t id, const char *name)
     for (ip = inputs; ip != NULL; ip = ip->next) {
 	if (ip->valid && ip == (input_t *)id) {
 	    ip->valid = false;
-	    vcdtrace(TC_SCHED, "%s 0x%lx\n", name, (unsigned long)(size_t)ip->source);
+	    vdtrace(TC_SCHED, "%s 0x%lx\n", name, (unsigned long)(size_t)ip->source);
 #if defined(_WIN32) /*[*/
 	    if (ip->is_socket) {
 		remove_socket_table(ip->source);
@@ -563,7 +564,7 @@ wait_thread(LPVOID parameter)
 static void
 allocate_wait_group(void)
 {
-    vctrace(TC_SCHED, "Allocating wait group %d\n", num_wait_groups);
+    vtrace(TC_SCHED, "Allocating wait group %d\n", num_wait_groups);
     waitgroups = (waitgroup_t *)Realloc(waitgroups, (num_wait_groups + 1) * sizeof(waitgroup_t));
     waitgroups[num_wait_groups].ha[0] = done_event;
     waitgroups[num_wait_groups].nha = 1;
@@ -643,7 +644,7 @@ set_wait_group(input_t *ip, DWORD ha_total, int *wait_index)
     /* Check for a duplicate. */
     for (i = 0; i < (int)ha_total; i++) {
 	if (waitgroups[i / maximum_wait_objects()].ha[1 + (i % maximum_wait_objects())] == ip->source) {
-	    vcdtrace(TC_SCHED, "set_wait_group: dup\n");
+	    vdtrace(TC_SCHED, "set_wait_group: dup\n");
 	    *wait_index = i;
 	    return false; /* dup */
 	}
@@ -690,7 +691,7 @@ sync_wait_threads(DWORD ret)
     }
     for (i = 1; i < num_wait_groups; i++) {
 	if (waitgroups[i].nha > 1 && waitgroups[i].ret != WAIT_OBJECT_0) {
-	    vtrace("sched: Got sub-event 0x%lx from %d\n", waitgroups[i].ret, i);
+	    vtrace(TC_SCHED, "sched: Got sub-event 0x%lx from %d\n", waitgroups[i].ret, i);
 	}
     }
 
@@ -747,11 +748,11 @@ purge_inputs(void)
     if (hold_first != NULL) {
 #if defined(HAVE_POLL) /*[*/
 	if (appres.ut_env && getenv("ORDER") != NULL) {
-	    vctrace(TC_SCHED, "Moved to rear:");
+	    vtrace(TC_SCHED, "Moved to rear:");
 	    for (ip = hold_first; ip != NULL; ip = ip->next) {
-		vtrace(" %d", ip->source);
+		vtrace(TC_SCHED, " %d", ip->source);
 	    }
-	    vtrace("\n");
+	    vtrace(TC_SCHED, "\n");
 	}
 #endif /*]*/
 	if (prev != NULL) {
@@ -776,7 +777,7 @@ is_ready(input_t *ip, enum condition condition)
     }
 
     /* Find the socket table entry. */
-    vctrace(TC_SCHED, "is_ready: looking for 0x%lx %s ", (unsigned long)(size_t)ip->source, (condition == WantRead)? "Read": "Write");
+    vtrace(TC_SCHED, "is_ready: looking for 0x%lx %s ", (unsigned long)(size_t)ip->source, (condition == WantRead)? "Read": "Write");
     for (w = wst; w != NULL; w = w->next) {
 	if (w->event == ip->source) {
 	    break;
@@ -790,12 +791,12 @@ is_ready(input_t *ip, enum condition condition)
 	    xs_error("sched: WSAEnumNetworkEvents failed: %s\n", win32_strerror(WSAGetLastError()));
 	}
 	w->events_valid = true;
-	vctrace(TC_SCHED, "new ");
+	vtrace(TC_SCHED, "new ");
     }
-    vctrace(TC_SCHED, "events %s ", sched_expand_network_events(w->events.lNetworkEvents));
+    vtrace(TC_SCHED, "events %s ", sched_expand_network_events(w->events.lNetworkEvents));
 
     ret = (w->events.lNetworkEvents & IP_EVENTS(ip)) != 0;
-    vctrace(TC_SCHED, "%s\n", ret? "success": "failure");
+    vtrace(TC_SCHED, "%s\n", ret? "success": "failure");
     return ret;
 }
 
@@ -984,6 +985,7 @@ process_some_events(bool block, bool *processed_any)
 #if !defined(_WIN32) /*[*/
     /* Poll for exited children. */
     if (poll_children()) {
+	*processed_any = true;
 	return false;
     }
 #endif /*]*/
@@ -994,31 +996,31 @@ process_some_events(bool block, bool *processed_any)
     }
 
     /* Trace what we're about to do. */
-    vctrace(TC_SCHED, "Waiting for ");
+    vtrace(TC_SCHED, "Waiting for ");
 #if defined(_WIN32) /*[*/
-    vtrace("%d handle%s", (int)ha_total, (ha_total == 1)? "": "s");
+    vtrace(TC_SCHED, "%d handle%s", (int)ha_total, (ha_total == 1)? "": "s");
     {
 	int i;
 
 	for (i = 1; i < waitgroups[0].nha; i++) {
-	    vcdtrace(TC_SCHED, " 0x%lx", (unsigned long)(size_t)waitgroups[0].ha[i]);
+	    vdtrace(TC_SCHED, " 0x%lx", (unsigned long)(size_t)waitgroups[0].ha[i]);
 	}
 
     }
 #else /*][*/
-    vtrace("%d event%s", ne, (ne == 1)? "": "s");
+    vtrace(TC_SCHED, "%d event%s", ne, (ne == 1)? "": "s");
 #endif /*]*/
     tmo_str = trace_tmo(tmo, tmo_buf, sizeof(tmo_buf));
-    vtrace("%s%s\n", tmo_str? " or ": "", tmo_str? tmo_str: "");
+    vtrace(TC_SCHED, "%s%s\n", tmo_str? " or ": "", tmo_str? tmo_str: "");
 #if defined(HAVE_POLL) /*[*/
     if (appres.ut_env && getenv("ORDER") != NULL) {
 	nfds_t n;
 
-	vctrace(TC_SCHED, "Order:");
+	vtrace(TC_SCHED, "Order:");
 	for (n = 0; n < nfds; n++) {
-	    vtrace(" %d", fds[n].fd);
+	    vtrace(TC_SCHED, " %d", fds[n].fd);
 	}
-	vtrace("\n");
+	vtrace(TC_SCHED, "\n");
     }
 #endif /*]*/
 
@@ -1050,15 +1052,15 @@ process_some_events(bool block, bool *processed_any)
     /* Trace what we got. */
 #if defined(_WIN32) /*[*/
     if (ret != WAIT_OBJECT_0) {
-	vctrace(TC_SCHED, "Got event 0x%lx\n", ret);
+	vtrace(TC_SCHED, "Got event 0x%lx\n", ret);
     }
 #elif defined(HAVE_POLL) /*[*/
     events = count_revents(fds, nfds);
-    vctrace(TC_SCHED, "Got %u fd%s, %d event%s\n",
+    vtrace(TC_SCHED, "Got %u fd%s, %d event%s\n",
 	    ns, (ns == 1)? "": "s",
 	    events, (events == 1)? "": "s");
 #else /*][*/
-    vctrace(TC_SCHED, "Got %u event%s\n", ns, (ns == 1)? "": "s");
+    vtrace(TC_SCHED, "Got %u event%s\n", ns, (ns == 1)? "": "s");
 #endif /*]*/
 
 #if defined(_WIN32) /*[*/
@@ -1072,18 +1074,18 @@ process_some_events(bool block, bool *processed_any)
 	if (ip->valid) {
 	    if (!(ip->sflags & SF_CURRENT)) {
 		/* From here on are entries that were added by callbacks. */
-		vcdtrace(TC_SCHED, "0x%lx is not current\n", (unsigned long)(size_t)ip->source);
+		vdtrace(TC_SCHED, "0x%lx is not current\n", (unsigned long)(size_t)ip->source);
 		break;
 	    }
 
 	    /* Check for completion. */
 	    i = ip->wait_index;
-	    vcdtrace(TC_SCHED, "Checking i=%d 0x%lx %s\n",
+	    vdtrace(TC_SCHED, "Checking i=%d 0x%lx %s\n",
 		    i, (unsigned long)(size_t)ip->source, (ip->condition == WantRead)? "Read": "Write");
 	    if ((ip->condition == WantRead   && READ_READY(i, ip)) ||
 		(ip->condition == WantWrite  && WRITE_READY(i, ip)) ||
 		(ip->condition == WantExcept && EXCEPT_READY(i, ip))) {
-		vcdtrace(TC_SCHED, "Running 0x%lx\n", (unsigned long)(size_t)ip->source);
+		vdtrace(TC_SCHED, "Running 0x%lx\n", (unsigned long)(size_t)ip->source);
 		(*ip->proc)(ip->source, (ioid_t)ip);
 #if defined(WIN32_HEAP_CHECK) /*[*/
 		assert(_heapchk() == _HEAPOK);
@@ -1121,7 +1123,7 @@ sched_get_network_events(socket_t socket, WSANETWORKEVENTS *events)
 	}
     }
 
-    vctrace(TC_SCHED, "sched_get_network_events can't find socket S0x%lx\n", (unsigned long)(size_t)socket);
+    vtrace(TC_SCHED, "sched_get_network_events can't find socket S0x%lx\n", (unsigned long)(size_t)socket);
     memset(events, 0, sizeof(WSANETWORKEVENTS));
 }
 #endif /*]*/
@@ -1135,38 +1137,57 @@ sched_get_network_events(socket_t socket, WSANETWORKEVENTS *events)
 bool
 process_events(bool block)
 {
-    bool processed_any = false;
-    bool any_this_time = false;
-    bool done = false;
+    /* Poll for I/O and timeouts -- even if we are allowed to block. */
+    bool any_io = false;
+    vdtrace(TC_SCHED, "process_events: pollIOt\n");
+    process_some_events(false, &any_io);
+    vdtrace(TC_SCHED, "process_events: pollIOt -> %s\n", TrueFalse(any_io));
+    bool any = any_io;
 
-    /* Process events until no more are ready. */
-    while (!done) {
-	if (run_tasks()) {
-	    return true;
-	}
+    /* Run tasks. */
+    vdtrace(TC_SCHED, "process_events: tasks1\n");
+    bool any_tasks = run_tasks();
+    vdtrace(TC_SCHED, "process_events: tasks1 -> %s\n", TrueFalse(any_tasks));
+    any |= any_tasks;
 
-	/*
-	 * Run deferred events.
-	 * We always do this *after* running tasks, so the tasks will see
-	 * the state changed by the deferred events.
-	 * If any deferred events were run, run tasks again before blocking.
-	 */
-	bool any_deferred_ran = run_deferred();
-	processed_any |= any_deferred_ran;
-	if (any_deferred_ran && run_tasks()) {
-	    return true;
-	}
+    /* Run one work proc. */
+    vdtrace(TC_SCHED, "process_events: work\n");
+    bool any_work = run_work();
+    vdtrace(TC_SCHED, "process_events: work -> %s\n", TrueFalse(any_work));
+    any |= any_work;
 
-	/* Process some events. */
-	done = process_some_events(block && !any_deferred(), &any_this_time);
-	processed_any |= any_this_time;
-
-	/* Free transaction memory. */
-	txflush();
-
-	/* Don't block a second time. */
-	block = false;
+    if (any_work) {
+	/* Ran a work proc. Need to run tasks again. */
+	vdtrace(TC_SCHED, "process_events: tasks2\n");
+	bool any_tasks = run_tasks();
+	vdtrace(TC_SCHED, "process_events: tasks2 -> %s\n", TrueFalse(any_tasks));
+	any |= any_tasks;
     }
 
-    return processed_any;
+    if (any || !block) {
+	/*
+	 * We did something, or we did nothing and we're not supposed to block.
+	 * All done.
+	 */
+	goto done;
+    }
+
+    /* Block for I/O or timeouts. */
+    vdtrace(TC_SCHED, "process_events: blockIOt\n");
+    process_some_events(true, &any);
+    vdtrace(TC_SCHED, "process_events: blockIOt -> %s\n", TrueFalse(any));
+    if (any) {
+	/* Something happened. Run tasks again. */
+	vdtrace(TC_SCHED, "process_events: tasks3\n");
+	bool any_tasks = run_tasks();
+	vdtrace(TC_SCHED, "process_events: tasks3 -> %s\n", TrueFalse(any_tasks));
+	any |= any_tasks;
+    }
+
+done:
+    /* Done. */
+    vdtrace(TC_SCHED, "process_events: done\n");
+    txflush();
+    trace_rollover_check();
+    return any;
 }

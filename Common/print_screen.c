@@ -156,7 +156,7 @@ printtext_continue(void *context, bool cancel)
     fps_status_t status;
 
     if (cancel) {
-	vctrace(TC_PRINT, "PrintText canceled\n");
+	vtrace(TC_PRINT, "PrintText canceled\n");
 	fclose(pt->f);
 	if (pt->temp_name != NULL) {
 	    unlink(pt->temp_name);
@@ -171,14 +171,14 @@ printtext_continue(void *context, bool cancel)
     switch (status) {
     case FPS_STATUS_SUCCESS:
     case FPS_STATUS_SUCCESS_WRITTEN:
-	vctrace(TC_PRINT, "PrintText: printing succeeded.\n");
+	vtrace(TC_PRINT, "PrintText: printing succeeded.\n");
 	break;
     case FPS_STATUS_ERROR:
 	popup_an_error("Screen print failed");
 	/* fall through */
     case FPS_STATUS_CANCEL:
 	if (status == FPS_STATUS_CANCEL) {
-	    vctrace(TC_PRINT, "PrintText: printing canceled.\n");
+	    vtrace(TC_PRINT, "PrintText: printing canceled.\n");
 	}
 	break;
     case FPS_STATUS_WAIT:
@@ -463,7 +463,7 @@ PrintText_action(ia_t ia, unsigned argc, const char **argv)
 		return false;
 	    }
 	    f = fdopen(fd, "w+");
-	    vctrace(TC_PRINT, "PrintText: using '%s'\n", temp_name);
+	    vtrace(TC_PRINT, "PrintText: using '%s'\n", temp_name);
 	} else {
 	    if (name == NULL || !*name) {
 		popup_an_error(AnPrintText "(): missing filename");
@@ -496,7 +496,7 @@ PrintText_action(ia_t ia, unsigned argc, const char **argv)
 	} else {
 	    f = fdopen(fd, "w+");
 	}
-	vctrace(TC_PRINT, "PrintText: using '%s'\n", temp_name);
+	vtrace(TC_PRINT, "PrintText: using '%s'\n", temp_name);
 #endif /*]*/
     }
     if (f == NULL) {
@@ -529,7 +529,7 @@ PrintText_action(ia_t ia, unsigned argc, const char **argv)
     switch (status) {
     case FPS_STATUS_SUCCESS:
     case FPS_STATUS_SUCCESS_WRITTEN:
-	vctrace(TC_PRINT, "PrintText: printing succeeded.\n");
+	vtrace(TC_PRINT, "PrintText: printing succeeded.\n");
 	Free(pt);
 	fflush(f);
 	break;
@@ -538,7 +538,7 @@ PrintText_action(ia_t ia, unsigned argc, const char **argv)
 	/* fall through */
     case FPS_STATUS_CANCEL:
 	if (status == FPS_STATUS_CANCEL) {
-	    vctrace(TC_PRINT, "PrintText: printing canceled.\n");
+	    vtrace(TC_PRINT, "PrintText: printing canceled.\n");
 	}
 	Free(pt);
 	fclose(f);

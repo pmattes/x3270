@@ -75,7 +75,7 @@ compute_location(int w, int h, int *x, int *y)
 
 	/* Get the rectangle for the primary window. */
 	if (!GetWindowRect(main_window, &rect)) {
-	    vctrace(TC_UI, "Can't get rectangle for main window 0x%08lx\n", (u_long)(size_t)main_window);
+	    vtrace(TC_UI, "Can't get rectangle for main window 0x%08lx\n", (u_long)(size_t)main_window);
 	    return false;
 	}
 	parent_x = rect.left;
@@ -104,11 +104,11 @@ move_dialog(HWND dialog)
 
     /* Figure out where to move it. */
     if (!GetWindowRect(dialog, &rect)) {
-	vctrace(TC_UI, "move_dialog: Can't get rectangle for dialog\n");
+	vtrace(TC_UI, "move_dialog: Can't get rectangle for dialog\n");
 	return;
     }
     if (!compute_location(rect.right - rect.left, rect.bottom - rect.top, &x, &y)) {
-	vctrace(TC_PRINT, "move_dialog: Can't get rectangle for parent window\n");
+	vtrace(TC_PRINT, "move_dialog: Can't get rectangle for parent window\n");
 	return;
     }
 
@@ -127,7 +127,7 @@ cbt_proc(int code, WPARAM w_param, LPARAM l_param)
 	if (!message_box_activated) {
 	    message_box_activated = true;
 	    hwnd = (HWND)w_param;
-	    vctrace(TC_UI, "cbt_proc: Got HCBT_ACTIVATE for 0x%lx, resizing\n", (u_long)(size_t)hwnd);
+	    vtrace(TC_UI, "cbt_proc: Got HCBT_ACTIVATE for 0x%lx, resizing\n", (u_long)(size_t)hwnd);
 	    move_dialog(hwnd);
 	}
 	return 0;
@@ -163,7 +163,7 @@ post_warning(LPVOID lpParameter _is_unused)
 		}
 	    }
 	    *t = '\0';
-	    vctrace(TC_UI, "Warning: %s\n", expanded_message);
+	    vtrace(TC_UI, "Warning: %s\n", expanded_message);
 	    Free(expanded_message);
 
 	    message_box_hook = SetWindowsHookEx(WH_CBT, cbt_proc, NULL, GetCurrentThreadId());

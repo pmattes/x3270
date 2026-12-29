@@ -28,6 +28,7 @@
 # wc3270 windowId tests
 
 import os
+from subprocess import run
 import sys
 import tempfile
 import unittest
@@ -67,7 +68,7 @@ class TestWc3270WindowId(cti):
 
             # Start wc3270.
             wc3270_dir, wc3270_path = self.find_in_path('wc3270.exe')
-            self.assertEqual(0, os.system(f'start conhost {wc3270_path} {sname}'))
+            self.assertEqual(0, run(f'start conhost {wc3270_path} {sname}', shell=True).returncode)
             self.check_listen(wc3270_port)
             ts.close()
             os.unlink(sname)

@@ -39,7 +39,6 @@ extern XtAppContext	appcontext;
 extern int		default_screen;
 extern bool		*extended_3270font;
 extern Font		*fid;
-extern bool		*font_8bit;
 extern bool		*full_apl_font;
 extern char		*locale_name;
 extern Widget		toplevel;

@@ -64,15 +64,13 @@ class TestX3270Tolr(cti):
         # Verify what was traced.
         with open(tracefile, 'rb') as file:
             t = file.readlines()
-        os.unlink(tracefile)
         started = [line for line in t if b'trace of last resort started' in line]
         self.assertEqual(1, len(started))
         version = [line for line in t if b'Version:' in line]
         self.assertEqual(1, len(version))
         quit = [line for line in t if b'Quit' in line]
         self.assertGreater(len(quit), 0)
-        reset = [line for line in t if b'trace detail reset' in line]
-        self.assertGreater(len(reset), 0)
+        os.unlink(tracefile)
 
 if __name__ == '__main__':
     unittest.main()

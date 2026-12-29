@@ -314,7 +314,7 @@ check_cols_rows(int mn, unsigned ovc, unsigned ovr, bool complain, const char **
 	if (complain) {
 	    popup_an_error("%s", err);
 	} else {
-	    vctrace(TC_INFRA, "%s\n", err);
+	    vtrace(TC_INFRA, "%s\n", err);
 	}
 	return false;
     }
@@ -334,7 +334,7 @@ check_cols_rows(int mn, unsigned ovc, unsigned ovr, bool complain, const char **
 	    if (complain) {
 		popup_an_error("%s", err);
 	    } else {
-		vctrace(TC_INFRA, "%s\n", err);
+		vtrace(TC_INFRA, "%s\n", err);
 	    }
 	    if (errp != NULL) {
 		*errp = err;
@@ -346,7 +346,7 @@ check_cols_rows(int mn, unsigned ovc, unsigned ovr, bool complain, const char **
 	    if (complain) {
 		popup_an_error("%s", err);
 	    } else {
-		vctrace(TC_INFRA, "%s\n", err);
+		vtrace(TC_INFRA, "%s\n", err);
 	    }
 	    if (errp != NULL) {
 		*errp = err;
@@ -359,7 +359,7 @@ check_cols_rows(int mn, unsigned ovc, unsigned ovr, bool complain, const char **
 	    if (complain) {
 		popup_an_error("%s", err);
 	    } else {
-		vctrace(TC_INFRA, "%s\n", err);
+		vtrace(TC_INFRA, "%s\n", err);
 	    }
 	    if (errp != NULL) {
 		*errp = err;
@@ -372,7 +372,7 @@ check_cols_rows(int mn, unsigned ovc, unsigned ovr, bool complain, const char **
 	    if (complain) {
 		popup_an_error("%s", err);
 	    } else {
-		vctrace(TC_INFRA, "%s\n", err);
+		vtrace(TC_INFRA, "%s\n", err);
 	    }
 	    if (errp != NULL) {
 		*errp = err;
@@ -3355,7 +3355,7 @@ ticking_stop(struct timeval *tp)
 
     cs = ((tp->tv_sec - t_start.tv_sec) * 1000000L) +
 	(tp->tv_usec - t_start.tv_usec);
-    vctrace(TC_INFRA, "Host %s took %ld.%06lds to complete\n",
+    vtrace(TC_INFRA, "Host %s took %ld.%06lds to complete\n",
 	    ticking_anyway? "negotiation step": "operation",
 	    cs / 1000000L,
 	    cs % 1000000L);
@@ -3424,7 +3424,7 @@ ctlr_enable_cursor(bool enable, unsigned source)
 	"connect"
     };
 
-    vctrace(TC_INFRA, "ctlr_enable_cursor(%s, %s)\n", enable? ResTrue: ResFalse,
+    vtrace(TC_INFRA, "ctlr_enable_cursor(%s, %s)\n", enable? ResTrue: ResFalse,
 	    source_name[source]);
 
     /* Compute the new disable mask. */

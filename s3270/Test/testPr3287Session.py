@@ -62,7 +62,7 @@ class TestPr3287Session(cti):
                 file.write(f's3270.hostname: {setupHosts.test_hostname}:{pport}\n')
                 file.write('s3270.printerLu: .\n')
                 if sys.platform.startswith('win'):
-                    file.write(f's3270.printer.assocCommandLine: cmd.exe /c "echo %H% >{tname} & timeout /t 5 >NUL:"\n')
+                    file.write(f's3270.printer.assocCommandLine: python3 s3270/Test/script/fakeprinter.py {tname} %H%\n'.replace('\\', '\\\\'))
                 else:
                     file.write(f's3270.printer.assocCommandLine: echo "%H%" >{tname} && sleep 5\n')
 
@@ -86,7 +86,7 @@ class TestPr3287Session(cti):
             self.assertIn(f'-6 {setupHosts.test_hostname}', contents[0], 'Expected -6 and test hostname')
 
             # Wait for the process to exit.
-            self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Quit())')
+            self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Quit()')
             self.vgwait(s3270)
 
         os.unlink(sname)
@@ -94,7 +94,7 @@ class TestPr3287Session(cti):
 
     # Asynchronous send.
     def async_send(self, p: playback):
-        p.send_records(4)
+        p.send_records(3, send_tm=False)
 
     # pr3287 proxy session test.
     def s3270_proxy_pr3287_session(self, use_passthru=False):
@@ -127,7 +127,7 @@ class TestPr3287Session(cti):
                 file.write(f's3270.hostname: {prefix}127.0.0.1:{pport}\n')
                 file.write('s3270.printerLu: .\n')
                 if sys.platform.startswith('win'):
-                    file.write(f's3270.printer.assocCommandLine: cmd.exe /c "echo %P% %H% >{tname} & timeout /t 5 >NUL:"\n')
+                    file.write(f's3270.printer.assocCommandLine: python3 s3270/Test/script/fakeprinter.py {tname} %P% %H%\n'.replace('\\', '\\\\'))
                 else:
                     file.write(f's3270.printer.assocCommandLine: echo "%P% %H%" >{tname} && sleep 5\n')
                 if not use_passthru:
@@ -162,9 +162,9 @@ class TestPr3287Session(cti):
             self.assertEqual(f'{proxy_type.name} 127.0.0.1 {proxy_port}', result)
 
             # Wait for the process to exit.
-            self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Quit())')
+            self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Quit()')
             self.vgwait(s3270)
-            sr.join()
+            sr.join(timeout=5)
             ps.close()
 
         os.unlink(sname)
@@ -193,7 +193,7 @@ class TestPr3287Session(cti):
             with open(sname, 'w') as file:
                 file.write(f's3270.hostname: 127.0.0.1:{pport}\n')
                 file.write('s3270.printerLu: .\n')
-                file.write(f's3270.printer.assocCommandLine: cmd.exe /c "echo xxx%PORTABLE%xxx >{tname} & timeout /t 5 >NUL:"\n')
+                file.write(f's3270.printer.assocCommandLine: python3 s3270/Test/script/fakeprinter.py {tname} xxx%PORTABLE%xxx\n'.replace('\\', '\\\\'))
 
             # Start s3270 with that profile.
             env = os.environ.copy()
@@ -217,7 +217,7 @@ class TestPr3287Session(cti):
             self.assertEqual('xxx' + expected + 'xxx', contents[0].strip())
 
             # Wait for the process to exit.
-            self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Quit())')
+            self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Quit()')
             self.vgwait(s3270)
 
     # Test the flag file and command-line portable mode controls.

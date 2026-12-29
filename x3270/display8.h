@@ -27,6 +27,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#define ASCII7	"ascii-7"
 int display8_init(char *cset);
 int display8_lookup(int d8_ix, ucs4_t ucs4);
 int display16_init(char *cset);

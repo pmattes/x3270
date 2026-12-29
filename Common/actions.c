@@ -103,8 +103,7 @@ init_suppressed(const char *actions)
 	    }
 	} FOREACH_LLIST_END(&actions_list, e, action_elt_t *);
 	if (!found) {
-	    vtrace("Warning: action '%s' in %s not found\n", action,
-		    ResSuppressActions);
+	    vtrace(TC_INFRA, "Warning: action '%s' in %s not found\n", action, ResSuppressActions);
 	    continue;
 	}
 
@@ -179,16 +178,14 @@ action_debug(const char *aname, ia_t ia, unsigned argc, const char **argv)
 {
     unsigned i;
 
-    if (!toggled(TRACING)) {
+    if (!trace_enabled(TC_INFRA)) {
 	return;
     }
-    vtrace("%s -> %s(", ia_name[(int)ia], aname);
+    vtrace(TC_INFRA, "%s -> %s(", ia_name[(int)ia], aname);
     for (i = 0; i < argc; i++) {
-	vtrace("%s%s", i? ", ": "", qscatv(argv[i]));
+	vtrace(TC_INFRA, "%s%s", i? ", ": "", qscatv(argv[i]));
     }
-    vtrace(")\n");
-
-    trace_rollover_check();
+    vtrace(TC_INFRA, ")\n");
 }
 
 /*
@@ -247,12 +244,12 @@ disable_keyboard(bool disable, bool explicit, const char *why)
     int incr = disable? 1 : -1;
 
     if (*countp + incr < 0) {
-	vtrace("Redundant %splicit keyboard enable ignored\n",
+	vtrace(TC_KYBD, "Redundant %splicit keyboard enable ignored\n",
 		explicit? "ex": "im");
 	return;
     }
 
-    vtrace("Keyboard %sabled %splicitly by %s (%d->%d)",
+    vtrace(TC_KYBD, "Keyboard %sabled %splicitly by %s (%d->%d)",
 	    disable? "dis": "en",
 	    explicit? "ex": "im",
 	    why,
@@ -264,13 +261,13 @@ disable_keyboard(bool disable, bool explicit, const char *why)
     disabled_after = keyboard_explicit_disables || keyboard_implicit_disables;
     would_enable = (*countp == 0);
 
-    vtrace(", %s %sabled",
+    vtrace(TC_KYBD, ", %s %sabled",
 	  (disabled_before == disabled_after)? "still": "now",
 	  disabled_after? "dis": "en");
     if (would_enable && disabled_after) {
-	vtrace(" %splicitly", explicit? "im": "ex");
+	vtrace(TC_KYBD, " %splicitly", explicit? "im": "ex");
     }
-    vtrace("\n");
+    vtrace(TC_KYBD, "\n");
 
     st_changed(ST_KBD_DISABLE, keyboard_disabled());
 }
@@ -281,7 +278,7 @@ disable_keyboard(bool disable, bool explicit, const char *why)
 void
 force_enable_keyboard(void)
 {
-    vtrace("Forcing keyboard enable\n");
+    vtrace(TC_KYBD, "Forcing keyboard enable\n");
     keyboard_implicit_disables = 0;
     keyboard_explicit_disables = 0;
     st_changed(ST_KBD_DISABLE, keyboard_disabled());
@@ -307,13 +304,13 @@ run_action_entry(action_elt_t *e, enum iaction cause, unsigned count,
     bool ret;
 
     if (action_suppressed(e->t.name)) {
-	vtrace("%s() [suppressed]\n", e->t.name);
+	vtrace(TC_INFRA, "%s() [suppressed]\n", e->t.name);
 	return false;
     }
 
     if ((keyboard_explicit_disables || keyboard_implicit_disables) &&
 	    IA_IS_KEY(cause)) {
-	vtrace("%s() [suppressed, keyboard disabled]\n", e->t.name);
+	vtrace(TC_INFRA, "%s() [suppressed, keyboard disabled]\n", e->t.name);
 	vstatus_keyboard_disable_flash();
 	return false;
     }

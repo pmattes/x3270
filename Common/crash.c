@@ -178,7 +178,7 @@ Crash_action(ia_t ia, unsigned argc, const char **argv)
 	    crash_deferred_head = d;
 	}
 	crash_deferred_tail = d;
-	AddDefer(crash_deferred_fn);
+	AddTimeOut(0, crash_deferred_fn);
     } else {
 	crash_do(operation, exit_code);
     }

@@ -1077,16 +1077,16 @@ start_help(void)
     command = Asprintf("start \"%.*s help\" \"%s\"", (int)pnl, programname,
 	url);
 #elif defined(linux) || defined(__linux__) /*[*/
-    command = Asprintf("xdg-open %s", url);
+    command = Asprintf("xdg-open %s >/dev/null 2>&1", url);
 #elif defined(__APPLE__) /*][*/
-    command = Asprintf("open %s", url);
+    command = Asprintf("open %s >/dev/null 2>&1", url);
 #elif defined(__CYGWIN__) /*][*/
-    command = Asprintf("cygstart -o %s", url);
+    command = Asprintf("cygstart -o %s >/dev/null 2>&1", url);
 #endif /*]*/
     if (command != NULL) {
 	int rc;
 
-	vtrace("Starting help command: %s\n", command);
+	vtrace(TC_INFRA, "Starting help command: %s\n", command);
 	rc = system(command);
 	if (rc != 0) {
 	    popup_an_error("Help failed, return code %d", rc);

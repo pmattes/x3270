@@ -144,12 +144,11 @@ txflush(void)
 
 #if defined(HAVE_MALLOC_USABLE_SIZE) /*[*/
     if (nf > 10 || nb > 1024) {
-	vtrace("txflush: %u slot%s, %zu bytes\n", nf, (nf == 1)? "": "s",
-		nb);
+	vtrace(TC_INFRA, "txflush: %u slot%s, %zu bytes\n", nf, (nf == 1)? "": "s", nb);
     }
 #else /*][*/
     if (nf > 10) {
-	vtrace("txflush: %u slot%s\n", nf, (nf == 1)? "": "s");
+	vtrace(TC_INFRA, "txflush: %u slot%s\n", nf, (nf == 1)? "": "s");
     }
 #endif /*]*/
 }

@@ -247,7 +247,10 @@
 #define KwTelnetHostOptions "TelnetHostOptions"
 #define KwTerminalName	"TerminalName"
 #define KwTn3270eOptions "Tn3270eOptions"
+#define KwTraceDetail	"TraceDetail"
 #define KwTraceFile	"TraceFile"
+#define KwTraceFileSize	"TraceFileSize"
+#define KwTraceMask	"TraceMask"
 #define KwTls		"Tls"
 #define KwTlsCertInfo	"TlsCertInfo"
 #define KwTlsProvider	"TlsProvider"
@@ -282,6 +285,8 @@
 #define KwNoDialog	"nodialog"
 #define KwWindowId	"WindowId"
 #define KwWordPad	"wordpad"
+/*  Parameters to Trace(). */
+#define KwDashMask	"-mask"
 /*  Parameters to Script(). */
 #define KwDashAsync	"-async"
 #define KwDashNoLock	"-nolock"
@@ -330,3 +335,5 @@
 #define KwDashNoPromptAfter "-nopromptafter"
 /*  Parameters to Set(). */
 #define KwDefer		"-defer"
+/*  Value for 'all' trace mask. */
+#define KwAll		"all"

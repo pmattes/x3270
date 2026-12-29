@@ -332,7 +332,7 @@ screen_perror_fatal(const char *fmt, ...)
     va_end(ap);
     win32_perror("\n%s", buf);
     fatal_error = buf;
-    vctrace(TC_UI, "Fatal error: %s\n", buf);
+    vtrace(TC_UI, "Fatal error: %s\n", buf);
     x3270_exit(1);
 }
 
@@ -357,7 +357,7 @@ cc_handler(DWORD type)
 	return TRUE;
     } else if (type == CTRL_CLOSE_EVENT) {
 	/* Exit gracefully. */
-	vctrace(TC_UI, "Window closed\n");
+	vtrace(TC_UI, "Window closed\n");
 	x3270_exit(0);
 	return TRUE;
     } else {
@@ -374,7 +374,7 @@ synchronous_cc(iosrc_t fd _is_unused, ioid_t id _is_unused)
 {
     char *action;
 
-    vctrace(TC_UI, "^C received %s\n", escaped? "at prompt": "in session");
+    vtrace(TC_UI, "^C received %s\n", escaped? "at prompt": "in session");
     if (escaped) {
 	if (ctrlc_fn) {
 	    (*ctrlc_fn)();
@@ -517,14 +517,14 @@ resize_console(void)
 		     * There is likely a second tab open and we can't make the window bigger. (It doesn't
 		     * matter if we can't make it smaller.) Scale back to whatever is possible.
 		     */
-		    vctrace(TC_UI, "resize_console: Window size did not change, assuming Windows Terminal with multiple tabs\n");
+		    vtrace(TC_UI, "resize_console: Window size did not change, assuming Windows Terminal with multiple tabs\n");
 		    console_rows = info.srWindow.Bottom - info.srWindow.Top + 1;
 		    console_cols = info.srWindow.Right - info.srWindow.Left + 1;
 		    errmsg = screen_adapt(model_num, ov_auto, ov_rows, ov_cols, console_rows, console_cols);
 		    if (errmsg != NULL) {
 			return errmsg;
 		    }
-		    vctrace(TC_UI, "set_console_buffer: new model %d ov_rows %d ov_cols %d\n",
+		    vtrace(TC_UI, "set_console_buffer: new model %d ov_rows %d ov_cols %d\n",
 			    model_num, ov_rows, ov_cols);
 		    return NULL;
 		}
@@ -1068,20 +1068,20 @@ hdraw(int row, int lrow, int col, int lcol)
     {
 	int trow, tcol;
 
-	vctrace(TC_UI, "hdraw row %d-%d col %d-%d attr 0x%x:\n",
+	vtrace(TC_UI, "hdraw row %d-%d col %d-%d attr 0x%x:\n",
 		row, lrow, col, lcol, tos_a(row, col));
 	for (trow = 0; trow < console_rows; trow++) {
 	    for (tcol = 0; tcol < console_cols; tcol++) {
 		if (trow >= row && trow <= lrow &&
 			tcol >= col && tcol <= lcol) {
-		    vtrace("h");
+		    vtrace(TC_UI, "h");
 		} else if (is_done(trow, tcol)) {
-		    vtrace("d");
+		    vtrace(TC_UI, "d");
 		} else {
-		    vtrace(".");
+		    vtrace(TC_UI, ".");
 		}
 	    }
-	    vtrace("\n");
+	    vtrace(TC_UI, "\n");
 	}
     }
 #endif /*]*/
@@ -1138,7 +1138,7 @@ hdraw(int row, int lrow, int col, int lcol)
 		coord.X = col;
 		coord.Y = r;
 		if (SetConsoleCursorPosition(sbuf, coord) == 0) {
-		    vctrace(TC_UI, "hdraw: can't move to row %d col %d\n", r + 1, col + 1);
+		    vtrace(TC_UI, "hdraw: can't move to row %d col %d\n", r + 1, col + 1);
 		    continue;
 		}
 
@@ -1198,7 +1198,7 @@ hdraw(int row, int lrow, int col, int lcol)
 
 	    /* Put the cursor back where it was. */
 	    if (SetConsoleCursorPosition(sbuf, screen_buffer_info.dwCursorPosition) == 0) {
-		vctrace(TC_UI, "hdraw SetConsoleCursorPosition: %s", win32_strerror(GetLastError()));
+		vtrace(TC_UI, "hdraw SetConsoleCursorPosition: %s", win32_strerror(GetLastError()));
 	    }
 
 	    /* Turn the cursor back on, if we turned it off. */
@@ -1244,22 +1244,22 @@ draw_rect(const char *why, int pc_start, int pc_end, int pr_start, int pr_end)
     {
 	int trow, tcol;
 
-	vctrace(TC_UI, "draw_rect %s row %d-%d col %d-%d\n",
+	vtrace(TC_UI, "draw_rect %s row %d-%d col %d-%d\n",
 		why, pr_start, pr_end, pc_start, pc_end);
 	for (trow = 0; trow < console_rows; trow++) {
 	    for (tcol = 0; tcol < console_cols; tcol++) {
 		if (trow >= pr_start && trow <= pr_end &&
 		    tcol >= pc_start && tcol <= pc_end) {
 		    if (changed(trow, tcol)) {
-			vtrace("r");
+			vtrace(TC_UI, "r");
 		    } else {
-			vtrace("x");
+			vtrace(TC_UI, "x");
 		    }
 		} else {
-		    vtrace(".");
+		    vtrace(TC_UI, ".");
 		}
 	    }
-	    vtrace("\n");
+	    vtrace(TC_UI, "\n");
 	}
     }
 #endif /*]*/
@@ -1340,16 +1340,16 @@ sync_onscreen(void)
     {
 	int trow, tcol;
 
-	vctrace(TC_UI, "sync_onscreen:\n");
+	vtrace(TC_UI, "sync_onscreen:\n");
 	for (trow = 0; trow < console_rows; trow++) {
 	    for (tcol = 0; tcol < console_cols; tcol++) {
 		if (changed(trow, tcol)) {
-		    vtrace("m");
+		    vtrace(TC_UI, "m");
 		} else {
-		    vtrace(".");
+		    vtrace(TC_UI, ".");
 		}
 	    }
-	    vtrace("\n");
+	    vtrace(TC_UI, "\n");
 	}
     }
 #endif /*]*/
@@ -1472,7 +1472,7 @@ refresh(void)
     if ((info.dwCursorPosition.X != coord.X ||
 	 info.dwCursorPosition.Y != coord.Y)) {
 	if (SetConsoleCursorPosition(sbuf, coord) == 0) {
-	    vctrace(TC_UI, "refresh: SetConsoleCursorPosition(x=%d,y=%d): %s\n", coord.X, coord.Y,
+	    vtrace(TC_UI, "refresh: SetConsoleCursorPosition(x=%d,y=%d): %s\n", coord.X, coord.Y,
 		    win32_strerror(GetLastError()));
 	}
     }
@@ -2066,7 +2066,7 @@ done:
 static void
 blink_em(ioid_t id _is_unused)
 {
-    vctrace(TC_UI, "blink timeout\n");
+    vtrace(TC_UI, "blink timeout\n");
 
     /* We're not ticking any more. */
     blink_id = NULL_IOID;
@@ -2085,7 +2085,7 @@ blink_em(ioid_t id _is_unused)
 static void
 cblink_timeout(ioid_t id _is_unused)
 {
-    vctrace(TC_UI, "cursor blink timeout\n");
+    vtrace(TC_UI, "cursor blink timeout\n");
     cblink.id = AddTimeOut(CURSOR_BLINK_MS, cblink_timeout);
     cblink.visible = !cblink.visible;
     set_cursor_size(sbuf);
@@ -2179,7 +2179,7 @@ screen_disp(bool erasing _is_unused)
 		coord.X--;
 	    }
 	    if (SetConsoleCursorPosition(sbuf, coord) == 0) {
-		vctrace(TC_UI, "screen_disp: SetConsoleCursorPosition(x=%d,y=%d): %s\n", coord.X, coord.Y,
+		vtrace(TC_UI, "screen_disp: SetConsoleCursorPosition(x=%d,y=%d): %s\n", coord.X, coord.Y,
 			win32_strerror(GetLastError()));
 	    }
 	}
@@ -2663,7 +2663,7 @@ handle_mouse_event(MOUSE_EVENT_RECORD *me)
 	!= 0;
     if (appres.c3270.lightpen_primary? !is_alt: is_alt) {
 	if (event == SE_BUTTON_DOWN) {
-	    vctrace(TC_UI, " lightpen select\n");
+	    vtrace(TC_UI, " lightpen select\n");
 	    lightpen_select((row * COLS) + col);
 	}
 	return;
@@ -2675,7 +2675,7 @@ handle_mouse_event(MOUSE_EVENT_RECORD *me)
      */
     if (!select_event(row, col, event,
 		(me->dwControlKeyState & SHIFT_PRESSED) != 0) && ever_3270) {
-	vctrace(TC_UI, " cursor move\n");
+	vtrace(TC_UI, " cursor move\n");
 	cursor_move((row * COLS) + col);
     }
 }
@@ -2766,7 +2766,7 @@ do_rr(void)
 
     new_console_rows = info.srWindow.Bottom - info.srWindow.Top + 1;
     new_console_cols = info.srWindow.Right - info.srWindow.Left + 1;
-    vctrace(TC_UI, "do_rr old rows %d cols %d new rows %d cols %d 3270 rows %d cols %d size_success %s\n",
+    vtrace(TC_UI, "do_rr old rows %d cols %d new rows %d cols %d 3270 rows %d cols %d size_success %s\n",
 	    console_rows, console_cols,
 	    new_console_rows, new_console_cols,
 	    maxROWS, maxCOLS,
@@ -2787,7 +2787,7 @@ do_rr(void)
     }
 
     if (error_message != NULL) {
-	vctrace(TC_UI, "do_rr: resize failed\n");
+	vtrace(TC_UI, "do_rr: resize failed\n");
 	popup_an_error(error_message);
     } else {
 	system("cls");
@@ -2829,12 +2829,12 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
     SHORT x, y;
 
     /* Get the next input event. */
-    vctrace(TC_UI, "Keyboard input: ");
+    vtrace(TC_UI, "Keyboard input: ");
     if (GetNumberOfConsoleInputEvents(chandle, &nr) == 0) {
 	screen_perror_fatal("kybd_input GetNumberOfConsoleInputEvents");
     }
     if (nr == 0) {
-	vctrace(TC_UI, "GetNumberOfConsoleInputEvents -> 0\n");
+	vtrace(TC_UI, "GetNumberOfConsoleInputEvents -> 0\n");
 	return;
     }
 
@@ -2844,13 +2844,13 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	screen_perror_fatal("kybd_input ReadConsoleInput");
     }
     if (nr == 0) {
-	vctrace(TC_UI, "ReadConsoleInput -> no events\n");
+	vtrace(TC_UI, "ReadConsoleInput -> no events\n");
 	return;
     }
 
     switch (ir.EventType) {
     case FOCUS_EVENT:
-	vctrace(TC_UI, "Focus %s\n", ir.Event.FocusEvent.bSetFocus? "set": "unset");
+	vtrace(TC_UI, "Focus %s\n", ir.Event.FocusEvent.bSetFocus? "set": "unset");
 	/*
 	 * When we get a focus event, the system may have (incorrectly) redrawn
 	 * our window.  Do it again ourselves.
@@ -2864,14 +2864,14 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	break;
     case KEY_EVENT:
 	if (!ir.Event.KeyEvent.bKeyDown) {
-	    vctrace(TC_UI, "KeyUp, ignoring\n");
+	    vtrace(TC_UI, "KeyUp, ignoring\n");
 	    return;
 	}
 	s = lookup_cname(ir.Event.KeyEvent.wVirtualKeyCode << 16);
 	if (s == NULL) {
 	    s = "?";
 	}
-	vctrace(TC_UI, "Key%s vkey 0x%x (%s) scan 0x%x char U+%04x state 0x%x (%s)\n",
+	vtrace(TC_UI, "Key%s vkey 0x%x (%s) scan 0x%x char U+%04x state 0x%x (%s)\n",
 		ir.Event.KeyEvent.bKeyDown? "Down": "Up",
 		ir.Event.KeyEvent.wVirtualKeyCode, s,
 		ir.Event.KeyEvent.wVirtualScanCode,
@@ -2885,10 +2885,10 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	kybd_input2(&ir);
 	break;
     case MENU_EVENT:
-	vctrace(TC_UI, "Menu\n");
+	vtrace(TC_UI, "Menu\n");
 	break;
     case MOUSE_EVENT:
-	vctrace(TC_UI, "Mouse (%d,%d) ButtonState %s "
+	vtrace(TC_UI, "Mouse (%d,%d) ButtonState %s "
 		"ControlKeyState %s EventFlags %s\n",
 		ir.Event.MouseEvent.dwMousePosition.X,
 		ir.Event.MouseEvent.dwMousePosition.Y,
@@ -2903,7 +2903,7 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
     case WINDOW_BUFFER_SIZE_EVENT:
 	x = ir.Event.WindowBufferSizeEvent.dwSize.X;
 	y = ir.Event.WindowBufferSizeEvent.dwSize.Y;
-	vctrace(TC_UI, "WindowBufferSize rows %d cols %d\n", y, x);
+	vtrace(TC_UI, "WindowBufferSize rows %d cols %d\n", y, x);
 	if (redraw_id != NULL_IOID) {
 	    RemoveTimeOut(redraw_id);
 	}
@@ -2911,7 +2911,7 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	/*resize_redraw(NULL_IOID);*/
 	break;
     default:
-	vctrace(TC_UI, "Unknown input event %d\n", ir.EventType);
+	vtrace(TC_UI, "Unknown input event %d\n", ir.EventType);
 	break;
     }
 }
@@ -2923,7 +2923,9 @@ trace_as_keymap(unsigned long xk, KEY_EVENT_RECORD *e)
     varbuf_t r;
 
     vb_init(&r);
-    vb_appendf(&r, "[xk 0x%lx] ", xk);
+    if (trace_detail_enabled(TC_KEYMAP)) {
+	vb_appendf(&r, "[xk 0x%lx] ", xk);
+    }
     s = decode_state(e->dwControlKeyState, true, NULL);
     if (strcmp(s, "none")) {
 	vb_appendf(&r, "%s ", s);
@@ -2958,7 +2960,7 @@ trace_as_keymap(unsigned long xk, KEY_EVENT_RECORD *e)
     } else {
 	vb_appendf(&r, "<Key>%c", (unsigned char)xk);
     }
-    vctrace(TC_UI, " %s ->", txdFree(vb_consume(&r)));
+    vtrace(TC_KEYMAP, " %s -> ", txdFree(vb_consume(&r)));
 }
 
 /* Translate a Windows virtual key to a menubar abstract key. */
@@ -3047,27 +3049,27 @@ kybd_input2(INPUT_RECORD *ir)
     /* These first cases apply to both 3270 and NVT modes. */
     switch (k) {
     case VK_ESCAPE:
-	vctrace(TC_UI, " Default -> " AnEscape "()\n");
+	vtrace(TC_KEYMAP, "Default -> " AnEscape "()\n");
 	run_action(AnEscape, IA_DEFAULT, NULL, NULL);
 	return;
     case VK_UP:
-	vctrace(TC_UI, " Default -> " AnUp "()\n");
+	vtrace(TC_KEYMAP, "Default -> " AnUp "()\n");
 	run_action(AnUp, IA_DEFAULT, NULL, NULL);
 	return;
     case VK_DOWN:
-	vctrace(TC_UI, " Default -> " AnDown "()\n");
+	vtrace(TC_KEYMAP, "Default -> " AnDown "()\n");
 	run_action(AnDown, IA_DEFAULT, NULL, NULL);
 	return;
     case VK_LEFT:
-	vctrace(TC_UI, " Default -> " AnLeft "()\n");
+	vtrace(TC_KEYMAP, "Default -> " AnLeft "()\n");
 	run_action(AnLeft, IA_DEFAULT, NULL, NULL);
 	return;
     case VK_RIGHT:
-	vctrace(TC_UI, " Default -> " AnRight "()\n");
+	vtrace(TC_KEYMAP, "Default -> " AnRight "()\n");
 	run_action(AnRight, IA_DEFAULT, NULL, NULL);
 	return;
     case VK_HOME:
-	vctrace(TC_UI, " Default -> " AnHome "()\n");
+	vtrace(TC_KEYMAP, "Default -> " AnHome "()\n");
 	run_action(AnHome, IA_DEFAULT, NULL, NULL);
 	return;
     default:
@@ -3079,19 +3081,19 @@ kybd_input2(INPUT_RECORD *ir)
 	switch(k) {
 	/* These cases apply only to 3270 mode. */
 	case VK_TAB:
-	    vctrace(TC_UI, " Default -> " AnTab "()\n");
+	    vtrace(TC_KEYMAP, "Default -> " AnTab "()\n");
 	    run_action(AnTab, IA_DEFAULT, NULL, NULL);
 	    return;
 	case VK_DELETE:
-	    vctrace(TC_UI, " Default -> " AnDelete "()\n");
+	    vtrace(TC_KEYMAP, "Default -> " AnDelete "()\n");
 	    run_action(AnDelete, IA_DEFAULT, NULL, NULL);
 	    return;
 	case VK_BACK:
-	    vctrace(TC_UI, " Default -> " AnBackSpace "()\n");
+	    vtrace(TC_KEYMAP, "Default -> " AnBackSpace "()\n");
 	    run_action(AnBackSpace, IA_DEFAULT, NULL, NULL);
 	    return;
 	case VK_RETURN:
-	    vctrace(TC_UI, " Default -> " AnEnter "()\n");
+	    vtrace(TC_KEYMAP, "Default -> " AnEnter "()\n");
 	    run_action(AnEnter, IA_DEFAULT, NULL, NULL);
 	    return;
 	default:
@@ -3103,7 +3105,7 @@ kybd_input2(INPUT_RECORD *ir)
     if (k >= VK_F1 && k <= VK_F24) {
 	const char *s = txAsprintf("%d", k - VK_F1 + 1);
 
-	vctrace(TC_UI, " Default -> " AnEnter "(%s)\n", s);
+	vtrace(TC_KEYMAP, "Default -> " AnPF "(%s)\n", s);
 	run_action(AnPF, IA_DEFAULT, s, NULL);
 	return;
     }
@@ -3112,10 +3114,10 @@ kybd_input2(INPUT_RECORD *ir)
     if (ir->Event.KeyEvent.uChar.UnicodeChar) {
 	const char *s = txAsprintf("U+%04x", ir->Event.KeyEvent.uChar.UnicodeChar);
 
-	vctrace(TC_UI, " Default -> " AnKey "(%s)\n", s);
+	vtrace(TC_KEYMAP, "Default -> " AnKey "(%s)\n", s);
 	run_action(AnKey, IA_DEFAULT, s, NULL);
     } else {
-	vctrace(TC_UI, " dropped (no default)\n");
+	vtrace(TC_KEYMAP, "dropped (no default)\n");
     }
 }
 
@@ -3129,7 +3131,7 @@ static void
 screen_reset(void)
 {
     if (sbuf != NULL) {
-	vctrace(TC_UI, "screen_reset\n");
+	vtrace(TC_UI, "screen_reset\n");
 	CloseHandle(sbuf);
 	sbuf = NULL;
 	screen_fully_initted = false;
@@ -3142,7 +3144,7 @@ screen_suspend(void)
 {
     static bool need_to_scroll = false;
 
-    vctrace(TC_UI, "screen_suspend\n");
+    vtrace(TC_UI, "screen_suspend\n");
 
     if (!isendwin) {
 	endwin();
@@ -3177,7 +3179,7 @@ screen_system_fixup(void)
 	if (SetConsoleMode(chandle, ENABLE_PROCESSED_INPUT |
 				    ENABLE_MOUSE_INPUT |
 				    ENABLE_EXTENDED_FLAGS) == 0) {
-	    vctrace(TC_UI, "screen_system_fixup SetConsoleMode: %s\n", win32_strerror(GetLastError()));
+	    vtrace(TC_UI, "screen_system_fixup SetConsoleMode: %s\n", win32_strerror(GetLastError()));
 	}
     }
 }
@@ -3185,7 +3187,7 @@ screen_system_fixup(void)
 bool
 screen_resume(void)
 {
-    vctrace(TC_UI, "screen_resume\n");
+    vtrace(TC_UI, "screen_resume\n");
     if (!escaped) {
 	return true;
     }
@@ -3250,7 +3252,7 @@ screen_resume(void)
 	screen_perror_fatal("screen_resume SetConsoleMode(sbuf)");
     }
 
-    vctrace(TC_UI, "screen_resume succeeded\n");
+    vtrace(TC_UI, "screen_resume succeeded\n");
     return true;
 }
 
@@ -3279,7 +3281,7 @@ static void
 set_cblink(bool mode)
 {
     if (!USING_VT) {
-	vctrace(TC_UI, "set_cblink(%s)\n", mode? "true": "false");
+	vtrace(TC_UI, "set_cblink(%s)\n", mode? "true": "false");
 	if (mode) {
 	    /* Turn it on. */
 	    if (cblink.id == NULL_IOID) {
@@ -4088,21 +4090,21 @@ static void
 screen_exiting(bool exiting)
 {
     /* Put back the original color map. */
-    vctrace(TC_UI, "screen_exiting\n");
+    vtrace(TC_UI, "screen_exiting\n");
     if (original_blue_valid) {
 	CONSOLE_SCREEN_BUFFER_INFOEX info;
 
-	vctrace(TC_UI, "screen_exiting restoring color map\n");
+	vtrace(TC_UI, "screen_exiting restoring color map\n");
 	memset(&info, '\0', sizeof(CONSOLE_SCREEN_BUFFER_INFOEX));
 	info.cbSize = sizeof(CONSOLE_SCREEN_BUFFER_INFOEX);
 	if (GetConsoleScreenBufferInfoEx(cohandle, &info) == 0) {
-	    vctrace(TC_UI, "screen_exiting GetConsoleScreenBufferInfoEx: %s\n", win32_strerror(GetLastError()));
+	    vtrace(TC_UI, "screen_exiting GetConsoleScreenBufferInfoEx: %s\n", win32_strerror(GetLastError()));
 	    return;
 	}
 	info.srWindow.Bottom++; /* Well-known Windows bug. */
 	info.ColorTable[cmap_fg[HOST_COLOR_BLUE]] = original_blue;
 	if (SetConsoleScreenBufferInfoEx(cohandle, &info) == 0) {
-	    vctrace(TC_UI, "screen_exiting SetConsoleScreenBufferInfoEx: %s\n", win32_strerror(GetLastError()));
+	    vtrace(TC_UI, "screen_exiting SetConsoleScreenBufferInfoEx: %s\n", win32_strerror(GetLastError()));
 	}
     }
 }

@@ -362,7 +362,7 @@ verrmsg(const char *fmt, va_list ap)
 
     ix = !ix;
     vsprintf(buf[ix], fmt, ap);
-    vtrace("Error: %s\n", buf[ix]);
+    vtrace(TC_INFRA, "Error: %s\n", buf[ix]);
     if (!strcmp(buf[ix], buf[!ix])) {
 	if (options.verbose) {
 	    fprintf(stderr, "Suppressed error '%s'\n", buf[ix]);
@@ -467,7 +467,7 @@ static void
 fatal_signal(int sig)
 {
     /* Flush any pending data and exit. */
-    vtrace("Fatal signal %d\n", sig);
+    vtrace(TC_INFRA, "Fatal signal %d\n", sig);
     print_eoj();
     errmsg("Exiting on signal %d", sig);
     exit(0);
@@ -479,7 +479,7 @@ static void
 flush_signal(int sig)
 {
     /* Flush any pending data and exit. */
-    vtrace("Flush signal %d\n", sig);
+    vtrace(TC_INFRA, "Flush signal %d\n", sig);
     print_eoj();
 }
 #endif /*]*/
@@ -1110,7 +1110,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n", cyear);
 	    popup_a_sockerr("connect(syncsock)");
 	    pr3287_exit(1);
 	}
-	vtrace("Connected to sync port %d.\n", options.syncport);
+	vtrace(TC_INFRA, "Connected to sync port %d.\n", options.syncport);
     }
 
     /* Set up -4/-6 host lookup preference. */
@@ -1175,7 +1175,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n", cyear);
 
 	    if (numeric_host_and_port(&ha[ha_ix].sa, ha_len[ha_ix], hn,
 			sizeof(hn), pn, sizeof(pn), &errtxt)) {
-		vctrace(TC_SOCKET, "Trying %s, port %s...\n", hn, pn);
+		vtrace(TC_SOCKET, "Trying %s, port %s...\n", hn, pn);
 	    }
 	    if (connect(s, &ha[ha_ix].sa, ha_len[ha_ix]) == 0) {
 		/* Success! */
@@ -1219,17 +1219,17 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n", cyear);
 		    options.printer? options.printer: "(none)");
 #endif /*]*/
 	}
-	vctrace(TC_SOCKET, "Connected to %s, port %u%s\n", hostname, host_port,
+	vtrace(TC_SOCKET, "Connected to %s, port %u%s\n", hostname, host_port,
 		options.tls_host? " via TLS": "");
 	if (options.assoc != NULL) {
-	    vctrace(TC_TN3270, "Associating with LU %s\n", options.assoc);
+	    vtrace(TC_TN3270, "Associating with LU %s\n", options.assoc);
 	} else if (lu != NULL) {
-	    vctrace(TC_TN3270, "Connecting to LU %s\n", lu);
+	    vtrace(TC_TN3270, "Connecting to LU %s\n", lu);
 	}
 #if !defined(_WIN32) /*[*/
-	vtrace("Command: %s\n", options.command);
+	vtrace(TC_INFRA, "Command: %s\n", options.command);
 #else /*][*/
-	vtrace("Printer: %s\n", options.printer? options.printer: "(none)");
+	vtrace(TC_INFRA, "Printer: %s\n", options.printer? options.printer: "(none)");
 #endif /*]*/
 
 	/* Negotiate. */

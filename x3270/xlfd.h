@@ -30,6 +30,9 @@
  *		X Logical Font Description (XLFD) conventions.
  */
 
+#if !defined(_XLFD_H_) /*[*/
+# define _XLFD_H_ 1
+
 enum xlfd {
     XLFD_EMPTY,
     XLFD_FOUNDRY,	/* 1 */
@@ -48,3 +51,5 @@ enum xlfd {
     XLFD_ENCODING,	/* 14 */
     XLFD_NUM_FIELDS	/* 15 */
 };
+
+#endif /*]*/

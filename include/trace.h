@@ -48,12 +48,13 @@ void _ntvtrace(const char *fmt, ...) printflike(1, 2);
 # define ntvtrace(...) if (tracef != NULL) { _ntvtrace(__VA_ARGS__); }
 void trace_set_trace_file(const char *path);
 void trace_rollover_check(void);
-void tracefile_ok(const char *tfn);
+void tracefile_ok(const char *tfn, bool just_keymaps);
 # if defined(_WIN32) /*[*/
 const char *default_trace_dir(void);
 # endif
 void trace_register(void);
 void tolr_start(void);
-void trace_detail_reset(void);
+void trace_category_reset(void);
+bool trace_enabled(tc_t category);
 
 #endif /*]*/

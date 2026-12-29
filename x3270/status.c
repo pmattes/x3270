@@ -1072,7 +1072,7 @@ status_render(int region)
 		COL_TO_X(sl->start), status_y, &text1, 1);
     } else {
 	for (i = 0; i < sl->len; i++) {
-	    if (*funky_font || *xtra_width) {
+	    if (*funky_font || *has_xtra_width) {
 		if (!sl->s1b[i]) {
 		    continue;
 		}
@@ -1540,6 +1540,9 @@ do_kmap(bool on)
 static void
 do_script(bool on)
 {
+    if (on && ut_getenv("OIANOSCRIPT") != NULL) {
+	on = false;
+    }
     status_add(SCRIPT,
 	    on ? (*standard_font ? 's' : CG_s) : nullblank, KT_STD);
 }

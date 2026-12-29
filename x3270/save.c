@@ -242,7 +242,7 @@ save_options(const char *n)
     /* Done. */
     fclose(f);
 
-    vctrace(TC_INFRA, "saved changed options to %s\n", scatv(path));
+    vtrace(TC_INFRA, "saved changed options to %s\n", scatv(path));
 
     return NULL;
 }

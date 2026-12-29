@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020 Paul Mattes.
+ * Copyright (c) 2020-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -31,3 +31,4 @@
  */
 
 extern void start_html_help(void);
+extern bool on_pty(void);

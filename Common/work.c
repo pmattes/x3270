@@ -28,8 +28,8 @@
  */
 
 /*
- * 	defer.c
- * 		Deferred event support.
+ * 	work.c
+ * 		Work proc support.
  */
 
 #include "globals.h"
@@ -47,121 +47,115 @@ typedef struct {
     llist_t llist;	/* linkage */
     tofn_t fn;		/* callback */
     bool added_while_running;
-} defer_t;
-llist_t deferred = LLIST_INIT(deferred);
+} work_t;
+llist_t work = LLIST_INIT(work);
 
 /*
  * Set while we are executing the list, so we can tell which ones were added
  * while excuting others.
  */
-bool run_deferred_running = false;
+bool run_work_running = false;
 
 /*
- * Deferred events are a way to give up the CPU and let other things run.
+ * Work procedures have the lowest precedence in the scheudler (I/O is first,
+ * timeouts are second, work procs are third).
  *
- * For example, when a 3270 data stream command from the host is read in and
- * executed, or an action is read from s3270's stdin or by httpd and executed,
- * if there is more input in the buffer beyond that, processing the remaining
- * input is set up as a deferred event. Deferred events are not run until the
- * task queues have been run to react to what has come in, and a non-blocking
- * trip through the scheduler has completed, to process pending network events
- * and timeouts.
+ * If you want something to happen right away, just not on the current call thread,
+ * use AddTimeOut(0, xxx).
  *
- * This prevents one data stream from hogging the system, preventing it from
- * responding to input from other streams.
+ * If you want something to happen after pending I/O and timeouts, use AddWork(xxx).
  */
 
 /**
- * Add a deferred event. It will be run once.
+ * Add a work procedure. It will be run once.
  *
  * @param[in] fn	Function to execute.
  *
  * @returns I/O ID.
  */
 ioid_t
-AddDefer(tofn_t fn)
+AddWork(tofn_t fn)
 {
-    assert(product_has_defer());
+    work_t *d = Malloc(sizeof(work_t));
 
-    defer_t *d = Malloc(sizeof(defer_t));
-
-    vcdtrace(TC_SCHED, "AddDefer 0x%lx\n", (unsigned long)(size_t)d);
-    memset(d, 0, sizeof(defer_t));
+    vdtrace(TC_SCHED, "AddWork 0x%lx\n", (unsigned long)(size_t)d);
+    memset(d, 0, sizeof(work_t));
     llist_init(&d->llist);
     d->fn = fn;
-    d->added_while_running = run_deferred_running;
-    LLIST_APPEND(&d->llist, deferred);
+    d->added_while_running = run_work_running;
+    LLIST_APPEND(&d->llist, work);
     return (ioid_t)d;
 }
 
 /**
- * (Possibly) Remove a deferred event.
+ * (Possibly) Remove a work procedure.
  *
  * @param[in] id	I/O identifier
- *
- * @returns true if the identifier matches an active event.
  */
-bool
-RemoveDefer(ioid_t id)
+void
+RemoveWork(ioid_t id)
 {
-    defer_t *d;
+    work_t *d;
     bool found = false;
 
-    FOREACH_LLIST(&deferred, d, defer_t *) {
-	if (d == (defer_t *)id) {
+    FOREACH_LLIST(&work, d, work_t *) {
+	if (d == (work_t *)id) {
 	    found = true;
 	    break;
 	}
-    } FOREACH_LLIST_END(&deferred, d, defer_t *);
+    } FOREACH_LLIST_END(&work, d, work_t *);
 
     if (found) {
-	vcdtrace(TC_SCHED, "RemoveDefer 0x%lx\n", (unsigned long)(size_t)d);
+	vdtrace(TC_SCHED, "RemoveWork 0x%lx\n", (unsigned long)(size_t)d);
 	llist_unlink(&d->llist);
 	Free(d);
-	return true;
+	return;
     }
-    return false;
 }
 
 /**
- * Run the deferred events, stopping when we hit one that was added while we were running.
+ * Run the work procs, stopping when we hit one that was added while we were running.
  */
 bool
-run_deferred(void)
+run_work(void)
 {
-    defer_t *d;
+    work_t *d;
     bool any = false;
 
-    run_deferred_running = true;
-    while (!llist_isempty(&deferred)) {
-	d = (defer_t *)deferred.next;
+    run_work_running = true;
+    while (!llist_isempty(&work)) {
+	d = (work_t *)work.next;
 	if (d->added_while_running) {
-	    vcdtrace(TC_SCHED, "RunDeferred stop @ 0x%lx, added while running\n", (unsigned long)(size_t)d);
+	    vdtrace(TC_SCHED, "run_work stop @ 0x%lx, added while running\n", (unsigned long)(size_t)d);
 	    break;
 	}
-	vcdtrace(TC_SCHED, "RunDeferred 0x%lx\n", (unsigned long)(size_t)d);
+	vdtrace(TC_SCHED, "run_work 0x%lx\n", (unsigned long)(size_t)d);
 	llist_unlink(&d->llist);
 	(*d->fn)((ioid_t)d);
 	Free(d);
 	any = true;
     }
-    run_deferred_running = false;
+    run_work_running = false;
 
     /* Clean up the added_while_running flags. */
-    FOREACH_LLIST(&deferred, d, defer_t *) {
+    FOREACH_LLIST(&work, d, work_t *) {
 	d->added_while_running = false;
-    } FOREACH_LLIST_END(&deferred, d, defer_t *);
+    } FOREACH_LLIST_END(&work, d, work_t *);
 
     return any;
 }
 
 /**
- * Check for any deferred events.
+ * Check for any pending work.
  *
- * @returns true if there are any deferred events queued.
+ * @returns true if there is any work queued.
  */
 bool
-any_deferred(void)
+any_work(void)
 {
-    return !llist_isempty(&deferred);
+#if !defined(_WIN32) /*[*/
+    return !llist_isempty(&work);
+#else /*][*/
+    return false;
+#endif /*]*/
 }

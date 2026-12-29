@@ -55,6 +55,7 @@ void error_init(void);
 void error_popup_init(void);
 bool error_popup_visible(void);
 void error_popup_resume(void);
+bool error_retry_popup_visible(void);
 Widget error_shell(void);
 Widget find_dialog(const char *name);
 void info_popup_init(void);
@@ -63,7 +64,7 @@ void PA_cancel_xaction(Widget w, XEvent *event, String *params, Cardinal *num_pa
 void place_popup(Widget w, XtPointer client_data, XtPointer call_data);
 void move_popup(Widget w, XtPointer client_data, XtPointer call_data);
 extern void popup_a_transient_error(const char *buf, Widget w);
-void popdown_an_error(void);
+void popdown_error_retry(void);
 void popup_popup(Widget shell, XtGrabKind grab);
 void popups_move(void);
 void printer_popup_init(void);

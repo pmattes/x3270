@@ -38,6 +38,7 @@
 #include <signal.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <sys/stat.h>
 #include "3270ds.h"
 #include "appres.h"
 #include "ctlr.h"
@@ -108,20 +109,27 @@ static int      tracewindow_pid = -1;
 #else /*][*/
 static HANDLE	tracewindow_handle = NULL;
 #endif /*]*/
-static char    *tracef_bufptr = NULL;
+static varbuf_t	*tracef_headerp = NULL;
 static off_t	tracef_size = 0;
 static off_t	tracef_max = 0;
 static char    *onetime_tracefile_name = NULL;
+static char    *temporary_trace_mask = NULL;
 static int	trace_reason;
+
+static const char *canonical_trace_mask(const char *res);
+static bool check_trace_mask(const char *value);
 
 static bool 	wrote_ts = false;
 static bool	tolr_active = false;
+static const char *tolr_path = NULL;
 
 static void	vwtrace(bool do_ts, tc_t category, const char *fmt, va_list args);
 static void	wtrace(bool do_ts, tc_t category, const char *fmt, ...);
 static char    *create_tracefile_header(const char *mode);
 static void	stop_tracing(void);
 
+static bool category_initted[NUM_TC];
+static bool category_enabled[NUM_TC];
 static bool detail_initted[NUM_TC];
 static bool detail_enabled[NUM_TC];
 
@@ -144,7 +152,8 @@ tolr_start(void)
 	    set_toggle(TRACING, true);
 	    tolr_active = true;
 	}
-	vctrace(TC_INFRA, "trace of last resort started\n");
+	tolr_path = NewString(path);
+	vtrace(TC_INFRA, "trace of last resort started\n");
     }
 }
 
@@ -270,14 +279,14 @@ _trace_ds(const char *fmt, ...)
     Free(s);
 }
 
-/* Set the value of a detail trace category. */
+/* Set the value of a trace category. */
 static bool
-check_detail_trace(const char *spec, const char *catname)
+check_trace_category(const char *spec, const char *catname)
 {
     if (spec == NULL) {
 	return false;
     }
-    if (!strcmp(spec, "1") || !strcasecmp(spec, "all")) {
+    if (!strcasecmp(spec, KwAll)) {
 	return true;
     }
 
@@ -297,48 +306,94 @@ check_detail_trace(const char *spec, const char *catname)
     return found;
 }
 
+/**
+ * @brief Test whether a trace category is configured by the main mask.
+ *
+ * @param[in] tc	Trace category
+ *
+ * @returns true if the category is configured
+ */
+static bool
+trace_category_configured(tc_t tc)
+{
+    char *cat_env;
+
+    if (temporary_trace_mask != NULL) {
+	return check_trace_category(temporary_trace_mask, cats[tc]);
+    }
+
+    cat_env = getenv("X3270TRACEMASK");
+    if (cat_env == NULL && (appres.trace_mask == NULL || !appres.trace_mask[0])) {
+	return true;
+    }
+    return check_trace_category(cat_env, cats[tc])
+	|| check_trace_category(appres.trace_mask, cats[tc]);
+}
+
+/**
+ * @brief Test whether a trace category is configured by the detail mask.
+ *
+ * @param[in] tc	Trace category
+ *
+ * @returns true if the category is configured
+ */
+static bool
+trace_detail_configured(tc_t tc)
+{
+    if (temporary_trace_mask != NULL) {
+	return false;
+    }
+    return check_trace_category(getenv("X3270TRACEDETAIL"), cats[tc])
+	|| check_trace_category(appres.trace_detail, cats[tc]);
+}
+
+/* Returns true if the specified category is enabled for tracing. */
+bool
+trace_category_enabled(tc_t tc)
+{
+    if (!toggled(TRACING) || tracef == NULL) {
+	return false;
+    }
+
+    if (!category_initted[tc]) {
+	category_enabled[tc] = trace_category_configured(tc);
+	category_initted[tc] = true;
+    }
+    return category_enabled[tc];
+}
+
 /* Returns true if the specified category is enabled for detail tracing. */
 bool
 trace_detail_enabled(tc_t tc)
 {
+    if (!toggled(TRACING) || tracef == NULL) {
+	return false;
+    }
+
     if (!detail_initted[tc]) {
-	detail_enabled[tc] = check_detail_trace(getenv("X3270DETAILTRACE"), cats[tc])
-	    || check_detail_trace(appres.detail_trace, cats[tc]);
+	detail_enabled[tc] = trace_detail_configured(tc);
 	detail_initted[tc] = true;
     }
     return detail_enabled[tc];
 }
 
-/* Reset the cached trace detail configuration. */
+/* Reset the cached trace category configuration. */
 void
-trace_detail_reset(void)
+trace_category_reset(void)
 {
+    memset(category_initted, 0, sizeof(category_enabled));
     memset(detail_initted, 0, sizeof(detail_enabled));
-}
-
-/* Conditional event trace. */
-void
-_vtrace(const char *fmt, ...)
-{
-    va_list args;
-
-    if (!toggled(TRACING) || tracef == NULL) {
-	return;
-    }
-
-    /* print out message */
-    va_start(args, fmt);
-    vwtrace(true, TC_INFRA, fmt, args);
-    va_end(args);
 }
 
 /* Event trace for a specific category. */
 void
-_vctrace(tc_t category, const char *fmt, ...)
+_vtrace(tc_t category, const char *fmt, ...)
 {
     va_list args;
 
-    if (!toggled(TRACING) || tracef == NULL) {
+    if (!toggled(TRACING) || tracef == NULL ||
+	    !(trace_category_enabled(category) ||
+	      trace_detail_enabled(category))) {
 	return;
     }
 
@@ -350,11 +405,13 @@ _vctrace(tc_t category, const char *fmt, ...)
 
 /* Detailed event trace for a specific category. */
 void
-_vcdtrace(tc_t category, const char *fmt, ...)
+_vdtrace(tc_t category, const char *fmt, ...)
 {
     va_list args;
 
-    if (!toggled(TRACING) || tracef == NULL || !trace_detail_enabled(category)) {
+    if (!toggled(TRACING) || tracef == NULL ||
+	    !trace_category_enabled(category) ||
+	    !trace_detail_enabled(category)) {
 	return;
     }
 
@@ -418,11 +475,11 @@ vwtrace(bool do_ts, tc_t category, const char *fmt, va_list args)
     char *bp;
 
     /* Ugly hack to write into a memory buffer. */
-    if (tracef_bufptr != NULL) {
+    if (tracef_headerp != NULL) {
 	if (do_ts) {
-	    tracef_bufptr += sprintf(tracef_bufptr, "%s", gen_ts(category));
+	    vb_appends(tracef_headerp, gen_ts(category));
 	}
-	tracef_bufptr += vsprintf(tracef_bufptr, fmt, args);
+	vb_vappendf(tracef_headerp, fmt, args);
 	return;
     }
 
@@ -530,14 +587,15 @@ trace_rollover_check(void)
 #endif /*]*/
 
 	/* Close up this file. */
-	wtrace(true, TC_INFRA, "Trace rolled over\n");
+	wtrace(true, TC_INFRA, "Trace rolled over, size %jd, max %jd\n",
+		(intmax_t)tracef_size, (intmax_t)tracef_max);
 	fclose(tracef);
 	tracef = NULL;
 
-		/* Unlink and rename the alternate file. */
+	/* Unlink and rename the alternate file. */
 #if defined(_WIN32) /*[*/
 	period = strrchr(tracefile_name, '.');
-	if (period != NULL) {
+	if (period != NULL && !strcasecmp(period, ".txt")) {
 	    alt_filename = Asprintf("%.*s-%s", (int)(period - tracefile_name),
 		    tracefile_name, period);
 	} else
@@ -621,11 +679,10 @@ dump_settings(void)
 static char *
 create_tracefile_header(const char *trace_mode)
 {
-    char *buf;
-
     /* Create a buffer and redirect output. */
-    buf = Malloc(MAX_HEADER_SIZE);
-    tracef_bufptr = buf;
+    varbuf_t v;
+    tracef_headerp = &v;
+    vb_init(tracef_headerp);
 
     /* Display current status */
     wtrace(true, TC_INFRA, "Trace %s\n", trace_mode);
@@ -703,8 +760,9 @@ create_tracefile_header(const char *trace_mode)
     wtrace(false, TC_INFRA, " Data stream:\n");
 
     /* Return the buffer. */
-    tracef_bufptr = NULL;
-    return buf;
+    char *ret = vb_consume(tracef_headerp);
+    tracef_headerp = NULL;
+    return ret;
 }
 
 /* Calculate the tracefile maximum size. */
@@ -723,29 +781,38 @@ get_tracef_max(void)
 
     if (appres.trace_file_size == NULL ||
 	!strcmp(appres.trace_file_size, "0") ||
-	!strncasecmp(appres.trace_file_size, "none",
-		     strlen(appres.trace_file_size))) {
+	!strcasecmp(appres.trace_file_size, "none")) {
 	tracef_max = 0;
 	return;
     }
 
     tracef_max = strtoul(appres.trace_file_size, &ptr, 0);
-    if (tracef_max == 0 || ptr == appres.trace_file_size || *(ptr + 1)) {
+    if (tracef_max == 0 || ptr == appres.trace_file_size) {
 	bad = true;
     } else switch (*ptr) {
     case 'k':
     case 'K':
 	tracef_max *= 1024;
+	ptr++;
 	break;
     case 'm':
     case 'M':
 	tracef_max *= 1024 * 1024;
+	ptr++;
+	break;
+    case 'g':
+    case 'G':
+	tracef_max *= 1024 * 1024 * 1024;
+	ptr++;
 	break;
     case '\0':
 	break;
     default:
 	bad = true;
 	break;
+    }
+    if (*ptr) {
+	bad = true;
     }
 
     if (bad) {
@@ -790,29 +857,56 @@ trace_exited(ioid_t id, int status)
 static void
 start_trace_window(const char *path)
 {
+#if defined(__APPLE__) /*[*/
+    /* Make sure mtrun is available. */
+    const char *mtrun_path = find_in_path("mtrun.sh");
+    if (mtrun_path == NULL) {
+        popup_an_error("Trace window: can't find mtrun.sh");
+        return;
+    }
+
+    /* Create the inner script. */
+    char *inner_script = NewString("/tmp/innerXXXXXX");
+    FILE *inner = fdopen(mkstemp(inner_script), "w");
+    fprintf(inner, "#!/bin/sh\n");
+    fprintf(inner, "# x3270 trace monitor inner Terminal script\n");
+    fprintf(inner, "echo $$>$1\n");
+    fprintf(inner, "echo '\033[2J\033[H\033]0;%s\007'\n", path);
+    fprintf(inner, "tail -n+0 -F %s\n", path);
+    fclose(inner);
+    (void) chmod(inner_script, 0700);
+#else /*][*/
     const char *errmsg;
     console_desc_t *t = find_console(&errmsg);
-    const char **argv = NULL;
-    int argc = 0;
-
     if (t == NULL) {
 	popup_an_error("Trace window: %s", errmsg);
 	return;
     }
+#endif /*]*/
+    const char **argv = NULL;
+    int argc = 0;
 
     switch (tracewindow_pid = fork_child(true)) {
     case 0:	/* child process */
+#if defined(__APPLE__) /*[*/
+	array_add(&argv, argc++, mtrun_path);
+	array_add(&argv, argc++, inner_script);
+	array_add(&argv, argc++, NULL);
+	execvp(mtrun_path, (char *const*)argv);
+	perror("exec(mtrun) failed");
+#else /*][*/
 	argc = console_args(t, path, &argv, argc);
 	array_add(&argv, argc++, "/bin/sh");
 	array_add(&argv, argc++, "-c");
-#if defined(TAIL_PID) /*[*/
-	array_add(&argv, argc++, Asprintf("tail -n+0 -f --pid=%u %s", (unsigned)getppid(), path));
-#else /*][*/
+# if defined(TAIL_PID) /*[*/
+	array_add(&argv, argc++, Asprintf("tail -n+0 -F --pid=%u %s", (unsigned)getppid(), path));
+# else /*][*/
 	array_add(&argv, argc++, Asprintf("tail -n+0 -f %s", path));
-#endif /*]*/
+# endif /*]*/
 	array_add(&argv, argc++, NULL);
 	execvp(t->program, (char *const*)argv);
 	perror(Asprintf("exec(%s) failed", t->program));
+#endif /*]*/
 	_exit(1);
 	break;
     default:	/* parent */
@@ -858,7 +952,7 @@ start_trace_window(const char *path)
 
 /* Start tracing, using the specified file. */
 void
-tracefile_ok(const char *tfn)
+tracefile_ok(const char *tfn, bool just_keymaps)
 {
     int devfd = -1;
     char *buf;
@@ -906,6 +1000,9 @@ tracefile_ok(const char *tfn)
 #if !defined(_WIN32) /*[*/
 	fcntl(fileno(tracef), F_SETFD, 1);
 #endif /*]*/
+	if (just_keymaps) {
+	    Replace(temporary_trace_mask, NewString(cats[TC_KEYMAP]));
+	}
     }
 
     /* Start the monitor window. */
@@ -926,9 +1023,13 @@ tracefile_ok(const char *tfn)
     menubar_retoggle(trace_reason);
 
     /* Display current status. */
-    buf = create_tracefile_header("started");
-    wtrace(false, TC_INFRA, "%s", buf);
-    Free(buf);
+    if (temporary_trace_mask == NULL) {
+	buf = create_tracefile_header("started");
+	wtrace(false, TC_INFRA, "%s", buf);
+	Free(buf);
+    } else {
+	wtrace(true, TC_INFRA, "Trace started with mask '%s'\n", temporary_trace_mask);
+    }
 done:
     return;
 }
@@ -969,7 +1070,7 @@ tracefile_on(int reason, enum toggle_type tt)
 
     trace_reason = reason;
     if (appres.secure && tt != TT_INITIAL) {
-	tracefile_ok("none");
+	tracefile_ok("none", false);
 	return;
     }
     if (onetime_tracefile_name != NULL) {
@@ -989,7 +1090,7 @@ tracefile_on(int reason, enum toggle_type tt)
     }
 
     if (!trace_gui_on(reason, tt, tracefile)) {
-	tracefile_ok(tracefile);
+	tracefile_ok(tracefile, false);
     } else {
 	/* Turn the toggle _off_ until the popup succeeds. */
 	set_toggle(reason, false);
@@ -1007,7 +1108,7 @@ tracefile_off(void)
     wtrace(true, TC_INFRA, "Trace stopped\n");
 #if !defined(_WIN32) /*[*/
     if (tracewindow_pid != -1) {
-	kill(tracewindow_pid, SIGKILL);
+	kill(tracewindow_pid, SIGTERM);
 	tracewindow_pid = -1;
     }
 #else /*][*/
@@ -1030,7 +1131,22 @@ trace_set_trace_file(const char *path)
 static void
 toggle_tracing(toggle_index_t ix _is_unused, enum toggle_type tt)
 {
+    if (!toggled(TRACING) && temporary_trace_mask != NULL) {
+	Replace(temporary_trace_mask, NULL);
+	trace_category_reset();
+    }
+
     if (tt == TT_INITIAL && tolr_active) {
+	if (tracef != stdout && appres.trace_monitor && product_has_display()) {
+#if !defined(_WIN32) /*[*/
+	    start_trace_window(tolr_path);
+#else /*][*/
+	    if (windirs_flags && GD_CATF) {
+		start_trace_window(tolr_path);
+	    }
+#endif /*]*/
+	}
+
 	/* Display current status */
 	wtrace(true, TC_INFRA, "Trace info\n");
 	wtrace(false, TC_INFRA, " Version: %s\n", build);
@@ -1048,80 +1164,285 @@ toggle_tracing(toggle_index_t ix _is_unused, enum toggle_type tt)
     } else if (!toggled(TRACING) || (toggled(TRACING) && tt == TT_FINAL)) {
 	/* If turning off trace and not still tracing events, close the
 	   trace file. */
-	vtrace("Cleaning up trace\n");
+	vtrace(TC_INFRA, "Cleaning up trace\n");
 	tracefile_off();
     }
 }
 
-/* Trace([data|keyboard][on [filename]|off]) */
+/**
+ * @brief Test for tracing enabled for a specific category.
+ *
+ * @param[in] category	Trace category
+ *
+ * @returns true if tracing is enabled for that category
+ */
+bool
+trace_enabled(tc_t category)
+{
+    return toggled(TRACING) &&
+	   tracef != NULL &&
+	   (trace_category_enabled(category) ||
+	    trace_detail_enabled(category));
+}
+
+/**
+ * @brief Return the effective trace mask.
+ *
+ * @param[in] detail	Whether to return the detail trace mask
+ *
+ * @returns Effective trace mask, possibly marked as temporary
+ */
+static const char *
+trace_mask_query(bool detail)
+{
+    varbuf_t r;
+    unsigned ncat = 0;
+
+    vb_init(&r);
+    for (int i = 0; i < NUM_TC; i++) {
+	if (detail? trace_detail_configured(i):
+		trace_category_configured(i) || trace_detail_configured(i)) {
+	    vb_appendf(&r, "%s%s", vb_len(&r)? ":": "", cats[i]);
+	    ncat++;
+	}
+    }
+    if (ncat == NUM_TC) {
+	vb_free(&r);
+	vb_init(&r);
+	vb_appends(&r, KwAll);
+    } else if (ncat == 0) {
+	vb_appends(&r, KwNone);
+    }
+    if (!detail && temporary_trace_mask != NULL) {
+	vb_appends(&r, " (temporary)");
+    }
+    return txdFree(vb_consume(&r));
+}
+
+/**
+ * @brief Return the effective trace mask for Query().
+ *
+ * @returns Effective trace mask
+ */
+static const char *
+query_trace_mask(void)
+{
+    return trace_mask_query(false);
+}
+
+/**
+ * @brief Return the trace file maximum size.
+ *
+ * @returns Maximum size
+ */
+static const char *
+query_trace_file_size(void)
+{
+    get_tracef_max();
+    return (tracef_max != 0)? txAsprintf("%jd", (intmax_t)tracef_max): NULL;
+}
+
+/**
+ * @brief Return the effective detail trace mask for Query().
+ *
+ * @returns Effective detail trace mask
+ */
+static const char *
+query_trace_detail(void)
+{
+    return trace_mask_query(true);
+}
+
+/* Trace(On[,filename][,-mask,temporary-mask]|Off) */
 static bool
 Trace_action(ia_t ia, unsigned argc, const char **argv)
 {
     bool on = false;
     unsigned arg0 = 0;
+    const char *new_trace_file = NULL;
+    const char *new_trace_mask = NULL;
 
     action_debug(AnTrace, ia, argc, argv);
 
     if (argc == 0) {
-	if (toggled(TRACING) && tracefile_name != NULL) {
-	    action_output("Trace file is %s.", scatv(tracefile_name));
-	} else {
-	    action_output("Tracing is %sabled.",
-		    toggled(TRACING)? "en": "dis");
-	}
-	return true;
+	goto confirm;
     }
 
-    if (!strcasecmp(argv[0], "Data") || !strcasecmp(argv[0], "Keyboard")) {
-	/* Skip. */
-	arg0++;
-    }
     if (!strcasecmp(argv[arg0], KwOff)) {
 	on = false;
 	arg0++;
 	if (argc > arg0) {
-	    popup_an_error(AnTrace "(): Too many arguments for '" KwOff "'");
-	    return false;
-	}
-	if (!toggled(TRACING)) {
-	    return true;
+	    goto usage;
 	}
     } else if (!strcasecmp(argv[arg0], KwOn)) {
+	if (toggled(TRACING)) {
+	}
 	on = true;
 	arg0++;
-	if (argc == arg0) {
-	    /* Nothing else to do. */
-	} else if (argc == arg0 + 1) {
+	if (argc > arg0 && strcasecmp(argv[arg0], KwDashMask)) {
 	    if (toggled(TRACING)) {
-		popup_an_error(AnTrace "(): Cannot specify filename when tracing "
-			"is already on");
+		popup_an_error(AnTrace "(): Cannot specify filename when tracing is already on");
 		return false;
-	    } else {
-		trace_set_trace_file(argv[arg0]);
 	    }
-	} else {
-	    popup_an_error(AnTrace "(): Too many arguments for '" KwOn "'");
-	    return false;
+	    new_trace_file = argv[arg0++];
+	}
+	if (argc > arg0) {
+	    if (strcasecmp(argv[arg0], KwDashMask)) {
+		goto usage;
+	    }
+	    if (argc != arg0 + 2) {
+		goto usage;
+	    }
+	    if (toggled(TRACING)) {
+		popup_an_error(AnTrace "(): Cannot specify mask when tracing is already on");
+		return false;
+	    }
+	    new_trace_mask = argv[arg0 + 1];
+	    if (!check_trace_mask(new_trace_mask)) {
+		return false;
+	    }
+	    const char *canon = canonical_trace_mask(new_trace_mask);
+	    Replace(temporary_trace_mask, NewString(canon));
+	    trace_category_reset();
+	}
+	if (new_trace_file != NULL) {
+	    trace_set_trace_file(new_trace_file);
 	}
     } else {
-	return action_args_are(AnTrace, KwOn, KwOff, NULL);
+	goto usage;
     }
 
-    if ((on && !toggled(TRACING)) || (!on && toggled(TRACING))) {
+    if (on ^ toggled(TRACING)) {
 	do_toggle(TRACING);
-	if (!on) {
-	    action_output("Tracing stopped.");
-	}
     }
 
-    if (tracefile_name != NULL) {
-	if (task_is_interactive()) {
+confirm:
+    if (toggled(TRACING)) {
+	if (tracefile_name != NULL) {
 	    action_output("Trace file is %s.", scatv(tracefile_name));
 	} else {
-	    popup_an_info("Trace file is %s.", scatv(tracefile_name));
+	    action_output("Tracing is enabled to stdout.");
 	}
+	if (temporary_trace_mask != NULL) {
+	    action_output("Temporary trace mask is '%s'.", scatv(temporary_trace_mask));
+	}
+    } else {
+	action_output("Tracing is disabled.");
     }
     return true;
+
+usage:
+    popup_an_error("Usage: " AnTrace "()\n"
+"       " AnTrace "(" KwOff ")\n"
+"       " AnTrace "(" KwOn "[,filename][," KwDashMask ",mask])");
+    return false;
+}
+
+/**
+ * @brief Return the canonical form of a trace mask, given a resource value.
+ *
+ * @param[in] res       Resource value, or NULL
+ *
+ * @returns Canonical representation.
+ */
+static const char *
+canonical_trace_mask(const char *res)
+{
+    if (res == NULL) {
+        return NULL;
+    }
+
+    if (!strcasecmp(res, KwAll)) {
+	return KwAll;
+    }
+    if (!strcasecmp(res, KwNone)) {
+	return KwNone;
+    }
+
+    /* Edit out the junk, remove duplicates, and set to lowercase. */
+    varbuf_t r;
+    vb_init(&r);
+    const char *sep = "";
+    for (int i = 0; i < NUM_TC; i++) {
+	if (check_trace_category(res, cats[i])) {
+	    vb_appendf(&r, "%s%s", sep, cats[i]);
+	    sep = ":";
+	}
+    }
+    if (vb_len(&r) == 0) {
+	vb_free(&r);
+	return KwNone;
+    }
+    return txdFree(vb_consume(&r));
+}
+
+/**
+ * @brief Check a trace mask value.
+ *
+ * @param[in] value	New value
+ *
+ * @returns true for success, false for failure
+ */
+static bool
+check_trace_mask(const char *value)
+{
+    if (value == NULL || !strcasecmp(value, KwAll)) {
+	return true;
+    }
+
+    /* Make sure each component is an actual category name. */
+    char *copy = NewString(value);
+    txdFree(copy);
+    char *s = copy;
+    char *token;
+    while ((token = strtok(s, ":")) != NULL) {
+	s = NULL;
+	bool found = false;
+	for (int i = 0; i < NUM_TC; i++) {
+	    if (!strcasecmp(token, cats[i])) {
+		found = true;
+		break;
+	    }
+	}
+	if (!found) {
+	    popup_an_error("Invalid trace category '%s'", scatv(token));
+	    return false;
+	}
+    }
+
+    return true;
+}
+
+/**
+ * @brief Extended toggle for the trace mask.
+ *
+ * @param[in] name      Toggle name
+ * @param[in] value     New value, might be NULL
+ * @param[in] flags     Operation flags
+ * @param[in] ia        Cause of operation
+ *
+ * @returns toggle_upcall_ret_t
+ */
+static toggle_upcall_ret_t
+toggle_trace_mask(const char *name, const char *value, unsigned flags _is_unused, ia_t ia _is_unused)
+{
+    if (!check_trace_mask(value)) {
+	return TU_FAILURE;
+    }
+
+    const char *canon = canonical_trace_mask(value);
+    if (!strcmp(name, ResTraceMask)) {
+	Replace(appres.trace_mask, NewString(canon));
+    } else if (!strcmp(name, ResTraceDetail)) {
+	Replace(appres.trace_detail, NewString(canon));
+    } else {
+	assert(false);
+    }
+
+    /* Re-scan the categories. */
+    trace_category_reset();
+
+    return TU_SUCCESS;
 }
 
 /**
@@ -1133,6 +1454,11 @@ trace_register(void)
      static action_table_t actions[] = {
 	 { AnTrace,	Trace_action,	ACTION_KE },
      };
+    static query_t queries[] = {
+	{ KwTraceDetail, query_trace_detail, NULL, QF_TRACEHDR },
+	{ KwTraceMask, query_trace_mask, NULL, QF_TRACEHDR },
+	{ KwTraceFileSize, query_trace_file_size, NULL, QF_HIDDEN },
+    };
     static toggle_register_t toggles[] = {
 	{ TRACING,
 	  toggle_tracing,
@@ -1142,6 +1468,13 @@ trace_register(void)
     /* Register our actions. */
     register_actions(actions, array_count(actions));
 
+    /* Register our queries. */
+    register_queries(queries, array_count(queries));
+
     /* Register our toggles. */
     register_toggles(toggles, array_count(toggles));
+    register_extended_toggle(ResTraceMask, toggle_trace_mask, NULL, canonical_trace_mask,
+	    (void **)&appres.trace_mask, XRM_STRING);
+    register_extended_toggle(ResTraceDetail, toggle_trace_mask, NULL, canonical_trace_mask,
+	    (void **)&appres.trace_detail, XRM_STRING);
 }

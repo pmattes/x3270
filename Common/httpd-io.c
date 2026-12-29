@@ -170,7 +170,7 @@ hio_error_timeout(ioid_t id)
     session_t *session = NULL;
     session_t *fatal_session = NULL;
 
-    vctrace(TC_HTTPD, "deferred error timeout\n");
+    vtrace(TC_HTTPD, "deferred error timeout\n");
     FOREACH_LLIST(&sessions, session, session_t *) {
 	if (httpd_waiting(session->dhandle, id)) {
 	    fatal_session = session;
@@ -178,7 +178,7 @@ hio_error_timeout(ioid_t id)
 	}
     } FOREACH_LLIST_END(&sessions, session, session_t *);
     if (fatal_session == NULL) {
-	vctrace(TC_HTTPD, "deferred error timeout: not found\n");
+	vtrace(TC_HTTPD, "deferred error timeout: not found\n");
 	return;
     }
 
@@ -203,7 +203,7 @@ hio_timeout(ioid_t id)
 	}
     } FOREACH_LLIST_END(&sessions, session, session_t *);
     if (session == NULL) {
-	vctrace(TC_HTTPD, "mystery timeout\n");
+	vtrace(TC_HTTPD, "mystery timeout\n");
 	return;
     }
 
@@ -289,7 +289,7 @@ hio_socket_input(iosrc_t fd, ioid_t id)
 	}
     } FOREACH_LLIST_END(&sessions, session, session_t *);
     if (session == NULL) {
-	vctrace(TC_HTTPD, "mystery input\n");
+	vtrace(TC_HTTPD, "mystery input\n");
 	return;
     }
 
@@ -322,7 +322,7 @@ hio_socket_input(iosrc_t fd, ioid_t id)
 		harmless = true;
 	    }
 	    ebuf = txAsprintf("recv error: %s", socket_errtext());
-	    vctrace(TC_HTTPD, "%s%s\n", ebuf, harmless? " (harmless)": "");
+	    vtrace(TC_HTTPD, "%s%s\n", ebuf, harmless? " (harmless)": "");
 	} else {
 	    ebuf = "session EOF";
 	}
@@ -365,7 +365,7 @@ hio_connection(iosrc_t fd, ioid_t id)
 	}
     } FOREACH_LLIST_END(&sessions, session, session_t *);
     if (!found) {
-	vctrace(TC_HTTPD, "accept: session not found\n");
+	vtrace(TC_HTTPD, "accept: session not found\n");
 	return;
     }
 
@@ -373,7 +373,7 @@ hio_connection(iosrc_t fd, ioid_t id)
     len = sizeof(sa);
     t = accept(l->listen_s, &sa.sa, &len);
     if (t == INVALID_SOCKET) {
-	vctrace(TC_HTTPD, "accept error: %s%s\n", socket_errtext(),
+	vtrace(TC_HTTPD, "accept error: %s%s\n", socket_errtext(),
 		IS_EWOULDBLOCK(socket_errno())? " (harmless)": "");
 	return;
     }
@@ -483,14 +483,14 @@ hio_init_x(struct sockaddr *sa, socklen_t sa_len)
 	l->desc = Asprintf("%s:%u", inet_ntop(sa->sa_family,
 		    &sin->sin_addr, hostbuf, sizeof(hostbuf)),
 		ntohs(sin->sin_port));
-	vctrace(TC_HTTPD, "Listening on %s\n", l->desc);
+	vtrace(TC_HTTPD, "Listening on %s\n", l->desc);
     } else if (sa->sa_family == AF_INET6) {
 	struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)sa;
 
 	l->desc = Asprintf("[%s]:%u", inet_ntop(sa->sa_family,
 		&sin6->sin6_addr, hostbuf, sizeof(hostbuf)),
 	    ntohs(sin6->sin6_port));
-	vctrace(TC_HTTPD, "Listening on %s\n", l->desc);
+	vtrace(TC_HTTPD, "Listening on %s\n", l->desc);
     }
 
     goto done;
@@ -544,7 +544,7 @@ hio_stop_x(hio_listener_t *l)
     } FOREACH_LLIST_END(&sessions, session, session_t *);
 
     l->n_sessions = 0;
-    vctrace(TC_HTTPD, "Stopped listening on %s\n", l->desc);
+    vtrace(TC_HTTPD, "Stopped listening on %s\n", l->desc);
     Replace(l->desc, NULL);
     llist_unlink(&l->link);
     Free(l);
@@ -576,7 +576,7 @@ hio_send(void *mhandle, const char *buf, size_t len)
     const char *errmsg;
 
     if (!oq_write(s->oq, buf, len, &errmsg)) {
-	vctrace(TC_HTTPD, "[%d] send error: %s\n", httpd_seq(s->dhandle), errmsg);
+	vtrace(TC_HTTPD, "[%d] send error: %s\n", httpd_seq(s->dhandle), errmsg);
     }
 }
 
@@ -832,7 +832,7 @@ hio_next(ioid_t id)
 	}
     } FOREACH_LLIST_END(&sessions, session, session_t *);
     if (session == NULL) {
-	vctrace(TC_HTTPD, "hio_next: ID not found\n");
+	vtrace(TC_HTTPD, "hio_next: ID not found\n");
 	return;
     }
 
@@ -842,7 +842,7 @@ hio_next(ioid_t id)
 	size_t nr = session->pending_input_len;
 	bool reenable;
 
-	vctrace(TC_HTTPD, "Continuing [%d] pending input\n", httpd_seq(session->dhandle));
+	vtrace(TC_HTTPD, "Continuing [%d] pending input\n", httpd_seq(session->dhandle));
 	session->pending_input = NULL;
 	session->pending_input_len = 0;
 	reenable = hio_process_buffer(session, buf, nr);
@@ -896,9 +896,9 @@ hio_async_done(void *dhandle, httpd_status_t rv)
      * input.
      */
     if (session->pending_input_len) {
-	vctrace(TC_HTTPD, "Deferring [%d] pending input\n", httpd_seq(session->dhandle));
+	vtrace(TC_HTTPD, "Deferring [%d] pending input\n", httpd_seq(session->dhandle));
     }
-    session->noid = AddTimeOut(0, hio_next);
+    session->noid = AddWork(hio_next);
     return SS_OPEN;
 }
 

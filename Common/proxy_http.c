@@ -81,7 +81,7 @@ proxy_http(socket_t fd, const char *user, const char *host, unsigned short port)
 	    (colon? "]": ""),
 	    port);
 
-    vctrace(TC_PROXY, "HTTP: xmit '%.*s'\n", (int)(strlen(sbuf) - 2), sbuf);
+    vtrace(TC_PROXY, "HTTP: xmit '%.*s'\n", (int)(strlen(sbuf) - 2), sbuf);
     trace_netdata('>', (unsigned char *)sbuf, strlen(sbuf));
 
     if (send(fd, sbuf, (int)strlen(sbuf), 0) < 0) {
@@ -97,7 +97,7 @@ proxy_http(socket_t fd, const char *user, const char *host, unsigned short port)
 	    (colon? "]": ""),
 	    port);
 
-    vctrace(TC_PROXY, "HTTP: xmit '%.*s'\n", (int)(strlen(sbuf) - 2), sbuf);
+    vtrace(TC_PROXY, "HTTP: xmit '%.*s'\n", (int)(strlen(sbuf) - 2), sbuf);
     trace_netdata('>', (unsigned char *)sbuf, strlen(sbuf));
 
     if (send(fd, sbuf, (int)strlen(sbuf), 0) < 0) {
@@ -111,7 +111,7 @@ proxy_http(socket_t fd, const char *user, const char *host, unsigned short port)
 	sbuf = Asprintf("Proxy-Authorization: Basic %s\r\n",
 		txdFree(base64_encode(user)));
 
-	vctrace(TC_PROXY, "HTTP: xmit '%.*s'\n", (int)(strlen(sbuf) - 2), sbuf);
+	vtrace(TC_PROXY, "HTTP: xmit '%.*s'\n", (int)(strlen(sbuf) - 2), sbuf);
 	trace_netdata('>', (unsigned char *)sbuf, strlen(sbuf));
 
 	if (send(fd, sbuf, (int)strlen(sbuf), 0) < 0) {
@@ -123,7 +123,7 @@ proxy_http(socket_t fd, const char *user, const char *host, unsigned short port)
 
     Free(sbuf);
     sbuf = "\r\n";
-    vctrace(TC_PROXY, "HTTP: xmit ''\n");
+    vtrace(TC_PROXY, "HTTP: xmit ''\n");
     trace_netdata('>', (unsigned char *)sbuf, strlen(sbuf));
 
     if (send(fd, sbuf, (int)strlen(sbuf), 0) < 0) {
@@ -193,7 +193,7 @@ proxy_http_continue(socket_t fd)
 	--ps.nread;
     }
     ps.rbuf[ps.nread] = '\0';
-    vctrace(TC_PROXY, "HTTP: recv '%s'\n", (char *)ps.rbuf);
+    vtrace(TC_PROXY, "HTTP: recv '%s'\n", (char *)ps.rbuf);
 
     if (strncmp((char *)ps.rbuf, "HTTP/", 5) ||
 	    (space = strchr((char *)ps.rbuf, ' ')) == NULL) {

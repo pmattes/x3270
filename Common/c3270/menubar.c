@@ -59,6 +59,7 @@
 #include "task.h"
 #include "toggles.h"
 #include "trace.h"
+#include "txa.h"
 #include "screentrace.h"
 #include "utils.h"
 
@@ -97,11 +98,13 @@ typedef struct cmenu_item {
     struct cmenu_item *next;	/* Next item in list. */
     struct cmenu_item *prev;	/* Next item in list. */
     char *label;		/* What to display. */
-    bool enabled;
+    bool enabled;		/* true if item can be selected. */
+    bool visible;		/* true if item is visible. */
     menu_callback action;	/* What to do. */
     void *param;		/* Callback parameter. */
     struct cmenu *cmenu;	/* Backpointer to cmenu. */
 } cmenu_item_t;
+#define ITEM_ENABLED(item)	((item)->enabled && (item)->visible)
 
 typedef struct cmenu {
     struct cmenu *next;		/* Next menu in list. */
@@ -131,7 +134,7 @@ ucs4_t menu_topline[MODEL_2_COLS];
 unsigned menu_is_up = 0;
 
 /* Add a menu. */
-cmenu_t *
+static cmenu_t *
 add_menu(char *title)
 {
     cmenu_t *c;
@@ -208,7 +211,7 @@ remove_menu(cmenu_t *cmenu)
 }
 
 /* Add an item to a menu. */
-cmenu_item_t *
+static cmenu_item_t *
 add_item(cmenu_t *cmenu, char *label, void (*action)(void *), void *param)
 {
     cmenu_item_t *i;
@@ -219,6 +222,7 @@ add_item(cmenu_t *cmenu, char *label, void (*action)(void *), void *param)
     i->action = action;
     i->param = param;
     i->enabled = true;
+    i->visible = true;
     i->next = NULL;
     i->prev = cmenu->last;
     i->cmenu = cmenu;
@@ -234,14 +238,19 @@ add_item(cmenu_t *cmenu, char *label, void (*action)(void *), void *param)
     return i;
 }
 
-void
+static void
 enable_item(cmenu_item_t *i, bool enabled)
 {
     i->enabled = enabled;
-    /* TODO: Do more here. */
 }
 
-void
+static void
+item_visible(cmenu_item_t *i, bool visible)
+{
+    i->visible = visible;
+}
+
+static void
 rename_item(cmenu_item_t *i, char *name)
 {
     Replace(i->label, NewString(name));
@@ -250,14 +259,14 @@ rename_item(cmenu_item_t *i, char *name)
     }
 }
 
-void
+static void
 set_callback(cmenu_t *cmenu, void (*callback)(void *), void *param)
 {
     cmenu->callback = callback;
     cmenu->param = param;
 }
 
-void
+static void
 basic_menu_init(void)
 {
     memset(menu_screen, 0, sizeof(ucs4_t) * MODEL_2_COLS * MODEL_2_ROWS);
@@ -270,7 +279,7 @@ basic_menu_init(void)
 }
 
 /* Undraw a menu. */
-void
+static void
 undraw_menu(cmenu_t *cmenu)
 {
     int row, col;
@@ -316,7 +325,7 @@ undraw_menu(cmenu_t *cmenu)
 }
 
 /* Draw a menu. */
-void
+static void
 draw_menu(cmenu_t *cmenu)
 {
     int row, col;
@@ -356,6 +365,9 @@ draw_menu(cmenu_t *cmenu)
     for (i = cmenu->items; i != NULL; i = i->next) {
 	char *d;
 
+	if (!i->visible) {
+	    continue;
+	}
 	col = cmenu->offset;
 	map_acs('x', &menu_screen[(row * MODEL_2_COLS) + col],
 		&menu_acs[(row * MODEL_2_COLS) + col]);
@@ -397,7 +409,7 @@ draw_menu(cmenu_t *cmenu)
  *
  * Returns true if the coordinates are on a menu somewhere, false otherwise.
  */
-bool
+static bool
 find_mouse(int x, int y)
 {
     cmenu_t *c = NULL;
@@ -427,7 +439,7 @@ find_mouse(int x, int y)
 		undraw_menu(current_menu);
 		current_menu = c;
 		current_item = current_menu->items;
-		while (current_item && !current_item->enabled) {
+		while (current_item && !ITEM_ENABLED(current_item)) {
 		    current_item = current_item->next;
 		}
 		draw_menu(current_menu);
@@ -446,13 +458,16 @@ find_mouse(int x, int y)
     }
     row = 2;
     for (i = current_menu->items; i != NULL; i = i->next) {
+	if (!i->visible) {
+	    continue;
+	}
 	if (y == row) {
 	    break;
 	}
 	row++;
     }
     if (i != NULL) {
-	if (i->enabled) {
+	if (ITEM_ENABLED(i)) {
 	    goto selected;
 	} else {
 	    return true;
@@ -537,7 +552,7 @@ menu_key(menu_key_t k, ucs4_t u)
 	i = current_item;
 	if (current_item && current_item->prev) {
 	    current_item = current_item->prev;
-	    while (current_item && !current_item->enabled) {
+	    while (current_item && !ITEM_ENABLED(current_item)) {
 		    current_item = current_item->prev;
 	    }
 	    if (current_item == NULL) {
@@ -552,7 +567,7 @@ menu_key(menu_key_t k, ucs4_t u)
 	i = current_item;
 	if (current_item && current_item->next) {
 	    current_item = current_item->next;
-	    while (current_item && !current_item->enabled) {
+	    while (current_item && !ITEM_ENABLED(current_item)) {
 		current_item = current_item->next;
 	    }
 	    if (current_item == NULL) {
@@ -571,7 +586,7 @@ menu_key(menu_key_t k, ucs4_t u)
 	    current_menu = menus;
 	}
 	current_item = current_menu->items;
-	while (current_item && !current_item->enabled) {
+	while (current_item && !ITEM_ENABLED(current_item)) {
 	    current_item = current_item->next;
 	}
 	draw_menu(current_menu);
@@ -585,7 +600,7 @@ menu_key(menu_key_t k, ucs4_t u)
 	    current_menu = menus;
 	}
 	current_item = current_menu->items;
-	while (current_item && !current_item->enabled) {
+	while (current_item && !ITEM_ENABLED(current_item)) {
 	    current_item = current_item->next;
 	}
 	draw_menu(current_menu);
@@ -594,7 +609,7 @@ menu_key(menu_key_t k, ucs4_t u)
     case MK_HOME:
 	if (current_item) {
 	    current_item = current_menu->items;
-	    while (current_item && !current_item->enabled) {
+	    while (current_item && !ITEM_ENABLED(current_item)) {
 		current_item = current_item->next;
 	    }
 	    draw_menu(current_menu);
@@ -605,7 +620,7 @@ menu_key(menu_key_t k, ucs4_t u)
 	i = current_item;
 	while (current_item) {
 	    current_item = current_item->next;
-	    if (current_item && current_item->enabled) {
+	    if (current_item && ITEM_ENABLED(current_item)) {
 		i = current_item;
 	    }
 	}
@@ -749,6 +764,24 @@ fm_trace(void *ignored _is_unused)
     }
 }
 
+/**
+ * @brief Enable or disable keymap tracing.
+ *
+ * Note that the disable case never happens, because this item is turned off while tracing
+ * is enabled.
+ *
+ * @param ignored	Ignored
+ */
+static void
+fm_kmtrace(void *ignored _is_unused)
+{
+    if (toggled(TRACING)) {
+	push_macro(AnTrace "(" KwOff ")");
+    } else {
+	push_macro(txAsprintf("%s(%s,%s,%s)", AnTrace, KwOn, KwDashMask, cats[TC_KEYMAP]));
+    }
+}
+
 static void
 fm_screentrace(void *ignored _is_unused)
 {
@@ -830,6 +863,7 @@ typedef enum {
     FM_PRINT,
     FM_XFER,
     FM_TRACE,
+    FM_KMTRACE,
     FM_SCREENTRACE,
     FM_SCREENTRACE_PRINTER,
     FM_SAVE_INPUT,
@@ -861,6 +895,7 @@ char *file_menu_names[FM_COUNT] = {
     "Print Screen",
     "File Transfer",
     "Enable Tracing",
+    "Enable Keymap Tracing",
     "Save Screen Images in File",
     "Save Screen Images to Printer",
     "Save Input Fields",
@@ -885,6 +920,7 @@ menu_callback file_menu_actions[FM_COUNT] = {
     fm_print,
     fm_xfer,
     fm_trace,
+    fm_kmtrace,
     fm_screentrace,
     fm_screentrace_printer,
     fm_save_input,
@@ -1063,6 +1099,9 @@ menu_init(void)
 		continue;
 	    }
 	}
+	if (f == FM_HELP && !on_pty()) {
+	    continue;
+	}
 #if defined(WC3270) /*[*/
 	if (f == FM_WIZARD_SESS && profile_path == NULL) {
 	    continue;
@@ -1185,6 +1224,7 @@ menubar_retoggle(toggle_index_t ix)
 	s = Asprintf("%sable Tracing", (toggled(TRACING))? "Dis": "En");
 	rename_item(file_menu_items[FM_TRACE], s);
 	Free(s);
+	item_visible(file_menu_items[FM_KMTRACE], !toggled(TRACING));
     }
     if (ix == SCREEN_TRACE) {
 	if (toggled(SCREEN_TRACE)) {
@@ -1279,7 +1319,7 @@ popup_menu(int x, int click)
     /* Draw the current menu, with the active item highlighted. */
     if (cmenu->items) {
 	current_item = cmenu->items;
-	while (current_item && !current_item->enabled) {
+	while (current_item && !ITEM_ENABLED(current_item)) {
 	    current_item = current_item->next;
 	}
 	draw_menu(cmenu);

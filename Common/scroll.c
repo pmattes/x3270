@@ -145,8 +145,8 @@ screen_set_thumb_traced(float top, float shown, int saved, int screen,
 {
     net_nvt_break();
 #if defined(SCROLL_DEBUG) /*[*/
-    vtrace(" -> screen_set_thumb(top %f, shown %f)\n", top, shown);
-    vtrace(" -> top %f top_base %f shown %f\n",
+    vdtrace(TC_INFRA, " -> screen_set_thumb(top %f, shown %f)\n", top, shown);
+    vdtrace(TC_INFRA, " -> top %f top_base %f shown %f\n",
 	    thumb_top,
 	    thumb_top_base,
 	    thumb_shown);
@@ -182,7 +182,7 @@ scroll_save(int n)
 
     net_nvt_break();
 #if defined(SCROLL_DEBUG) /*[*/
-    vtrace("scroll_save(%d)\n", n);
+    vdtrace(TC_INFRA, "scroll_save(%d)\n", n);
 #endif /*]*/
 
     /* Scroll to bottom on "output". */
@@ -240,7 +240,7 @@ scroll_save(int n)
     }
 
 #if defined(SCROLL_DEBUG) /*[*/
-    vtrace(" -> n_saved %d\n", n_saved);
+    vdtrace(TC_INFRA, " -> n_saved %d\n", n_saved);
 #endif /*]*/
 
     /* Reset the thumb. */
@@ -276,7 +276,7 @@ save_image(void)
     }
 
 #if defined(SCROLL_DEBUG) /*[*/
-    vtrace("save_image: saving %d lines after the buffer, n_saved %d\n",
+    vdtrace(TC_INFRA, "save_image: saving %d lines after the buffer, n_saved %d\n",
 	    maxROWS, n_saved);
 #endif /*]*/
 
@@ -299,7 +299,7 @@ sync_scroll(int sb)
     float tt0;
 
 #if defined(SCROLL_DEBUG) /*[*/
-    vtrace("sync_scroll(sb=%d) n_saved=%d, scrolled_back=%d\n", sb, n_saved,
+    vdtrace(TC_INFRA, "sync_scroll(sb=%d) n_saved=%d, scrolled_back=%d\n", sb, n_saved,
 	    scrolled_back);
 #endif /*]*/
 
@@ -334,14 +334,14 @@ sync_scroll(int sb)
     /* Swap screen sizes. */
     if (sb && !scrolled_back && ((COLS < maxCOLS) || (ROWS < maxROWS))) {
 #if defined(SCROLL_DEBUG) /*[*/
-	vtrace("sync_scroll: primary -> alt\n");
+	vdtrace(TC_INFRA, "sync_scroll: primary -> alt\n");
 #endif /*]*/
 	COLS = maxCOLS;
 	ROWS = maxROWS;
 	vscreen_swapped = true;
     } else if (!sb && scrolled_back && vscreen_swapped) {
 #if defined(SCROLL_DEBUG) /*[*/
-	vtrace("sync_scroll: alt -> primary\n");
+	vdtrace(TC_INFRA, "sync_scroll: alt -> primary\n");
 #endif /*]*/
 	ctlr_shrink();
 	COLS = MODEL_2_COLS;
@@ -351,7 +351,7 @@ sync_scroll(int sb)
 
     scroll_first = (scroll_next + scroll_max - sb) % scroll_max;
 #if defined(SCROLL_DEBUG) /*[*/
-    vtrace("sync_scroll: scroll_first is %d\n", scroll_first);
+    vdtrace(TC_INFRA, "sync_scroll: scroll_first is %d\n", scroll_first);
 #endif /*]*/
 
     /* Update the screen. */
@@ -443,7 +443,7 @@ scroll_proc(int n, int total)
 	pct = (float)n / (float)total;
     }
 #if defined(SCROLL_DEBUG) /*[*/
-    vtrace("scroll_proc(%d, %d) -> %f%%\n", n, total, pct);
+    vdtrace(TC_INFRA, "scroll_proc(%d, %d) -> %f%%\n", n, total, pct);
 #endif /*]*/
     nss = (int)(pct * thumb_shown * n_saved);
     scroll_n(nss, n);
@@ -456,7 +456,7 @@ void
 jump_proc(float top)
 {
 #if defined(SCROLL_DEBUG) /*[*/
-    vtrace("jump_proc(%f)\n", top);
+    vdtrace(TC_INFRA, "jump_proc(%f)\n", top);
 #endif /*]*/
     if (!n_saved) {
 	screen_set_thumb_traced(thumb_top, thumb_shown, n_saved, maxROWS,
@@ -508,7 +508,7 @@ Scroll_action(ia_t ia, unsigned argc, const char **argv)
 	    return false;
 	}
 	if (n > n_saved) {
-	    vtrace("scroll set: %d > %d -> overflow\n", n, n_saved);
+	    vtrace(TC_INFRA, "scroll set: %d > %d -> overflow\n", n, n_saved);
 	    n = n_saved;
 	}
 	if (n > curr) {

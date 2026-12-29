@@ -365,7 +365,7 @@ screen_fatal(const char *fmt, ...)
     va_start(ap, fmt);
     buf = Vasprintf(fmt, ap);
     va_end(ap);
-    vctrace(TC_UI, "Fatal error: %s\n", buf);
+    vtrace(TC_UI, "Fatal error: %s\n", buf);
     fprintf(stderr, "\nFatal error: %s\n", buf);
     x3270_exit(1);
 }
@@ -422,7 +422,7 @@ sigwinch_handler(int ignored)
 
     /* Process it synchronously. */
     if (write(sigwinch_pipe[1], "s", 1) < 0) {
-	vctrace(TC_UI, "sigwinch_handler: write: %s\n", strerror(errno));
+	vtrace(TC_UI, "sigwinch_handler: write: %s\n", strerror(errno));
     }
 }
 
@@ -443,7 +443,7 @@ check_resize(int rows, int cols, const char *why)
 static bool
 screen_resize(int rows, int cols, const char *why)
 {
-    vctrace(TC_UI, "screen_resize(%s) %d rows %d cols\n", why, rows, cols);
+    vtrace(TC_UI, "screen_resize(%s) %d rows %d cols\n", why, rows, cols);
     if (!check_resize(rows, cols, "screen_resize")) {
 	return false;
     }
@@ -464,33 +464,33 @@ sigwinch_sync(iosrc_t fd _is_unused, ioid_t id _is_unused)
     struct winsize winsize;
 
     if (read(sigwinch_pipe[0], &buf, 1) < 0) {
-	vctrace(TC_UI, "read(sigwinch_pipe): %s\n", strerror(errno));
+	vtrace(TC_UI, "read(sigwinch_pipe): %s\n", strerror(errno));
 	return;
     }
 
     if (ioctl(0, TIOCGWINSZ, &winsize) < 0) {
-	vctrace(TC_UI, "ioctl(TIOCGWINSIZ) failed: %s\n", strerror(errno));
+	vtrace(TC_UI, "ioctl(TIOCGWINSIZ) failed: %s\n", strerror(errno));
 	return;
     }
 
-    vctrace(TC_UI, "SIGWINCH %d rows %d cols", winsize.ws_row, winsize.ws_col);
+    vtrace(TC_UI, "SIGWINCH %d rows %d cols", winsize.ws_row, winsize.ws_col);
 
     if (!IS_80_132) {
 	if (!(init2_done && !isendwin() && screen_resize(winsize.ws_row, winsize.ws_col, "SIGWINCH"))) {
 	    /* Not ready yet, not currently in window mode, or failed: Defer until later. */
-	    vtrace(", deferring");
+	    vtrace(TC_UI, ", deferring");
 	    pending_rows = winsize.ws_row;
 	    pending_cols = winsize.ws_col;
 	    putenv_rows_cols(pending_rows, pending_cols);
 	}
-	vtrace("\n");
+	vtrace(TC_UI, "\n");
     } else {
 	if (!isendwin()) {
-	    vtrace(", refreshing");
+	    vtrace(TC_UI, ", refreshing");
 	    clearok(stdscr, TRUE);
 	    refresh();
 	}
-	vtrace("\n");
+	vtrace(TC_UI, "\n");
     }
 }
 #endif /*]*/
@@ -574,7 +574,7 @@ screen_init(void)
 	AddInput(sigwinch_pipe[0], sigwinch_sync);
 	signal(SIGWINCH, sigwinch_handler);
     } else {
-	vctrace(TC_UI, "SIGWINCH pipe failed: %s", strerror(errno));
+	vtrace(TC_UI, "SIGWINCH pipe failed: %s", strerror(errno));
     }
 #endif /*]*/
 
@@ -880,7 +880,7 @@ static void
 swap_screens(bool alt)
 {
     if (IS_80_132 && curses_alt != alt) {
-	vctrace(TC_UI, "Switching to %s (%dx%d) curses terminal.\n", alt? "alternate": "default",
+	vtrace(TC_UI, "Switching to %s (%dx%d) curses terminal.\n", alt? "alternate": "default",
 		screen_spec[alt].rows, screen_spec[alt].cols);
 	if (write(1, screen_spec[alt].mode_switch, strlen(screen_spec[alt].mode_switch)) < 0) {
 	    screen_fatal("Can't write terminal size switch string: %s", strerror(errno));
@@ -944,7 +944,7 @@ get_color_pair(curses_color fg, curses_color bg)
 	return pair;
     }
     if (next_pair >= COLOR_PAIRS) {
-	vtrace("get_color_pair(%d,%d): ran out of color pairs\n", fg, bg);
+	vtrace(TC_UI, "get_color_pair(%d,%d): ran out of color pairs\n", fg, bg);
 	return 0;
     }
 #if defined(HAVE_USE_DEFAULT_COLORS) /*[*/
@@ -1158,7 +1158,7 @@ init_user_colors(void)
     } else {
 	color_mode = CM_NONE;
     }
-    vctrace(TC_UI, "color mode set to %s\n", color_mode_name[color_mode]);
+    vtrace(TC_UI, "color mode set to %s\n", color_mode_name[color_mode]);
 
     for (int i = 0; host_color[i].name != NULL; i++) {
 	init_user_color(host_color[i].name, host_color[i].index);
@@ -1682,7 +1682,7 @@ static bool meta_escape = false;
 static void
 escape_timeout(ioid_t id _is_unused)
 {
-    vctrace(TC_UI, "Timeout waiting for key following Escape, processing separately\n");
+    vtrace(TC_UI, "Timeout waiting for key following Escape, processing separately\n");
     eto = 0L;
     meta_escape = false;
     kybd_input2(0, 0x1b, 0);
@@ -1709,26 +1709,26 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	}
 	ucs4 = 0;
 #if defined(CURSES_WIDE) /*[*/
-	vctrace(TC_UI, "kybd_input: calling wget_wch()\n");
+	vtrace(TC_UI, "kybd_input: calling wget_wch()\n");
 	k = wget_wch(stdscr, &wch);
 #else /*][*/
-	vctrace(TC_UI, "kybd_input: calling wgetch()\n");
+	vtrace(TC_UI, "kybd_input: calling wgetch()\n");
 	k = wgetch(stdscr);
 #endif /*]*/
 # if defined(CURSES_WIDE) /*[*/
-	vctrace(TC_UI, "kybd_input: k=%d wch=%lu\n", k, (unsigned long)wch);
+	vtrace(TC_UI, "kybd_input: k=%d wch=%lu\n", k, (unsigned long)wch);
 # else /*][*/
-	vctrace(TC_UI, "kybd_input: k=%d\n", k)wch);
+	vtrace(TC_UI, "kybd_input: k=%d\n", k, (unsigned long)wch);
 # endif /*]*/
 	if (k == ERR) {
 	    if (first) {
 		if (failed_first) {
-		    vctrace(TC_UI, "End of File, exiting.\n");
+		    vtrace(TC_UI, "End of File, exiting.\n");
 		    x3270_exit(1);
 		}
 		failed_first = true;
 	    }
-	    vctrace(TC_UI, "kybd_input: k == ERR, return\n");
+	    vtrace(TC_UI, "kybd_input: k == ERR, return\n");
 	    return;
 	} else {
 	    failed_first = false;
@@ -1745,7 +1745,7 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	    mb[1] = '\0';
 	    ucs4 = multibyte_to_unicode(mb, 1, &consumed, &error);
 	    if (ucs4 == 0) {
-		vctrace(TC_UI, "Invalid input char 0x%x\n", k);
+		vtrace(TC_UI, "Invalid input char 0x%x\n", k);
 		return;
 	    }
 	    k = 0;
@@ -1763,7 +1763,7 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	    wcs[1] = 0;
 	    sz = wcstombs(mbs, wcs, sizeof(mbs));
 	    if (sz == (size_t)-1) {
-		vctrace(TC_UI, "Invalid input wchar 0x%lx\n", (unsigned long)wch);
+		vtrace(TC_UI, "Invalid input wchar 0x%lx\n", (unsigned long)wch);
 		return;
 	    }
 	    if (sz == 1) {
@@ -1774,7 +1774,7 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 
 		ucs4 = multibyte_to_unicode(mbs, sz, &consumed, &error);
 		if (ucs4 == 0) {
-		    vctrace(TC_UI, "Unsupported input wchar 0x%lx\n",
+		    vtrace(TC_UI, "Unsupported input wchar 0x%lx\n",
 			    (unsigned long)wch);
 		    return;
 		}
@@ -1794,7 +1794,7 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 		return;
 	    }
 	    if ((m.bstate & BUTTON1_RELEASED)) {
-		vctrace(TC_UI, "Mouse BUTTON1_RELEASED (x=%d,y=%d)\n", m.x, m.y);
+		vtrace(TC_UI, "Mouse BUTTON1_RELEASED (x=%d,y=%d)\n", m.x, m.y);
 		if (screen_yoffset != 0 && m.y == 0) {
 		    popup_menu(m.x, (screen_yoffset != 0));
 		    screen_disp(false);
@@ -1822,7 +1822,7 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 #if defined(KEY_RESIZE) /*[*/
 	/* Resize pseudo-key, which we handle separately. */
 	if (k == KEY_RESIZE) {
-	    vctrace(TC_UI, "kybd_input: Resize %d rows %d cols (ignored)\n", cursesLINES, cursesCOLS);
+	    vtrace(TC_UI, "kybd_input: Resize %d rows %d cols (ignored)\n", cursesLINES, cursesCOLS);
 	    return;
 	}
 #endif
@@ -1836,14 +1836,14 @@ kybd_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	    meta_escape = false;
 	    alt = KM_ALT;
 	} else if (me_mode == TS_ON && ucs4 == 0x1b) {
-	    vctrace(TC_UI, "Key '%s' (curses key 0x%x, char code 0x%x)\n",
+	    vtrace(TC_UI, "Key '%s' (curses key 0x%x, char code 0x%x)\n",
 		    decode_key(k, ucs4, alt), k, ucs4);
 	    eto = AddTimeOut(ME_DELAY, escape_timeout);
-	    vctrace(TC_UI, " waiting to see if Escape is followed by another key\n");
+	    vtrace(TC_UI, " waiting to see if Escape is followed by another key\n");
 	    meta_escape = true;
 	    continue;
 	}
-	vctrace(TC_UI, "Key '%s' (curses key 0x%x, char code 0x%x)\n",
+	vtrace(TC_KEYMAP, "Key '%s' (curses key 0x%x, char code 0x%x)\n",
 		decode_key(k, ucs4, alt), k, ucs4);
 	kybd_input2(k, ucs4, alt);
 	first = false;
@@ -1893,6 +1893,14 @@ kybd_input2(int k, ucs4_t ucs4, int alt)
 	return;
     }
 
+#if defined(__APPLE__) /*[*/
+    if (k == 0 && ucs4 == 0x7f) {
+	vtrace(TC_KEYMAP, "macOS hack: map U+0007f to BACKSPACE\n");
+	k = KEY_BACKSPACE;
+	ucs4 = 0;
+    }
+#endif /*]*/
+
     action = lookup_key(k, ucs4, alt);
     if (action != NULL) {
 	if (strcmp(action, "[ignore]")) {
@@ -1905,23 +1913,23 @@ kybd_input2(int k, ucs4_t ucs4, int alt)
     /* These first cases apply to both 3270 and NVT modes. */
     switch (k) {
     case KEY_UP:
-	vctrace(TC_UI, " Default -> " AnUp "()\n");
+	vtrace(TC_KEYMAP, " Default -> " AnUp "()\n");
 	run_action(AnUp, IA_DEFAULT, NULL, NULL);
 	return;
     case KEY_DOWN:
-	vctrace(TC_UI, " Default -> " AnDown "()\n");
+	vtrace(TC_KEYMAP, " Default -> " AnDown "()\n");
 	run_action(AnDown, IA_DEFAULT, NULL, NULL);
 	return;
     case KEY_LEFT:
-	vctrace(TC_UI, " Default -> " AnLeft "()\n");
+	vtrace(TC_KEYMAP, " Default -> " AnLeft "()\n");
 	run_action(AnLeft, IA_DEFAULT, NULL, NULL);
 	return;
     case KEY_RIGHT:
-	vctrace(TC_UI, " Default -> " AnRight "()\n");
+	vtrace(TC_KEYMAP, " Default -> " AnRight "()\n");
 	run_action(AnRight, IA_DEFAULT, NULL, NULL);
 	return;
     case KEY_HOME:
-	vctrace(TC_UI, " Default -> " AnHome "()\n");
+	vtrace(TC_KEYMAP, " Default -> " AnHome "()\n");
 	run_action(AnHome, IA_DEFAULT, NULL, NULL);
 	return;
     default:
@@ -1929,7 +1937,7 @@ kybd_input2(int k, ucs4_t ucs4, int alt)
     }
     switch (ucs4) {
     case 0x1d:
-	vctrace(TC_UI, " Default -> " AnEscape "()\n");
+	vtrace(TC_KEYMAP, " Default -> " AnEscape "()\n");
 	run_action(AnEscape, IA_DEFAULT, NULL, NULL);
 	return;
     }
@@ -1938,15 +1946,15 @@ kybd_input2(int k, ucs4_t ucs4, int alt)
     if (IN_3270) {
 	switch (k) {
 	case KEY_DC:
-	    vctrace(TC_UI, " Default -> " AnDelete "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnDelete "()\n");
 	    run_action(AnDelete, IA_DEFAULT, NULL, NULL);
 	    return;
 	case KEY_BACKSPACE:
-	    vctrace(TC_UI, " Default -> " AnBackSpace "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnBackSpace "()\n");
 	    run_action(AnBackSpace, IA_DEFAULT, NULL, NULL);
 	    return;
 	case KEY_HOME:
-	    vctrace(TC_UI, " Default -> " AnHome "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnHome "()\n");
 	    run_action(AnHome, IA_DEFAULT, NULL, NULL);
 	    return;
 	default:
@@ -1954,35 +1962,35 @@ kybd_input2(int k, ucs4_t ucs4, int alt)
 	}
 	switch (ucs4) {
 	case 0x03:
-	    vctrace(TC_UI, " Default -> " AnClear "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnClear "()\n");
 	    run_action(AnClear, IA_DEFAULT, NULL, NULL);
 	    return;
 	case 0x12:
-	    vctrace(TC_UI, " Default -> " AnReset "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnReset "()\n");
 	    run_action(AnReset, IA_DEFAULT, NULL, NULL);
 	    return;
 	case 'L' & 0x1f:
-	    vctrace(TC_UI, " Default -> " AnRedraw "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnRedraw "()\n");
 	    run_action(AnRedraw, IA_DEFAULT, NULL, NULL);
 	    return;
 	case '\t':
-	    vctrace(TC_UI, " Default -> " AnTab "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnTab "()\n");
 	    run_action(AnTab, IA_DEFAULT, NULL, NULL);
 	    return;
 	case 0177:
-	    vctrace(TC_UI, " Default -> " AnDelete "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnDelete "()\n");
 	    run_action(AnDelete, IA_DEFAULT, NULL, NULL);
 	    return;
 	case '\b':
-	    vctrace(TC_UI, " Default -> " AnBackSpace "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnBackSpace "()\n");
 	    run_action(AnBackSpace, IA_DEFAULT, NULL, NULL);
 	    return;
 	case '\r':
-	    vctrace(TC_UI, " Default -> " AnEnter "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnEnter "()\n");
 	    run_action(AnEnter, IA_DEFAULT, NULL, NULL);
 	    return;
 	case '\n':
-	    vctrace(TC_UI, " Default -> " AnNewline "()\n");
+	    vtrace(TC_KEYMAP, " Default -> " AnNewline "()\n");
 	    run_action(AnNewline, IA_DEFAULT, NULL, NULL);
 	    return;
 	default:
@@ -2008,7 +2016,7 @@ kybd_input2(int k, ucs4_t ucs4, int alt)
     for (i = 1; i <= 24; i++) {
 	if (k == KEY_F(i)) {
 	    sprintf(buf, "%d", i);
-	    vctrace(TC_UI, " Default -> " AnPF "(%s)\n", buf);
+	    vtrace(TC_KEYMAP, " Default -> " AnPF "(%s)\n", buf);
 	    run_action(AnPF, IA_DEFAULT, buf, NULL);
 	    return;
 	}
@@ -2019,12 +2027,12 @@ kybd_input2(int k, ucs4_t ucs4, int alt)
 	char ks[16];
 
 	sprintf(ks, "U+%04x", ucs4);
-	vctrace(TC_UI, " Default -> " AnKey "(%s)\n", ks);
+	vtrace(TC_KEYMAP, " Default -> " AnKey "(%s)\n", ks);
 	run_action(AnKey, IA_DEFAULT, ks, NULL);
 	return;
     }
 
-    vctrace(TC_UI, " dropped (no default)\n");
+    vtrace(TC_KEYMAP, " dropped (no default)\n");
 }
 
 bool
@@ -2037,7 +2045,7 @@ screen_suspend(void)
 	return false;
     }
 
-    vctrace(TC_UI, "screen_suspend\n");
+    vtrace(TC_UI, "screen_suspend\n");
 
     if (!isendwin()) {
 #if defined(C3270_80_132) /*[*/
@@ -2117,7 +2125,7 @@ screen_resume(void)
 	return true;
     }
 
-    vctrace(TC_UI, "screen_resume rows/cols curses %d/%d env %s/%s pending %d/%d\n",
+    vtrace(TC_UI, "screen_resume rows/cols curses %d/%d env %s/%s pending %d/%d\n",
 	    cursesLINES, cursesCOLS,
 	    getenv("LINES"), getenv("COLUMNS"),
 	    pending_rows, pending_cols);

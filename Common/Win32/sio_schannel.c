@@ -175,7 +175,7 @@ display_cert_chain(varbuf_t *v, PCCERT_CONTEXT cert)
 		CERT_X500_NAME_STR | CERT_NAME_STR_NO_PLUS_FLAG,
 		name, sizeof(name))) {
 	int err = GetLastError();
-	vctrace(TC_TLS, "CertNameToStr(subject): error 0x%x (%s)\n", err,
+	vtrace(TC_TLS, "CertNameToStr(subject): error 0x%x (%s)\n", err,
 		win32_strerror(err));
     } else {
 	vb_appendf(v, "Subject: %s\n", name);
@@ -186,7 +186,7 @@ display_cert_chain(varbuf_t *v, PCCERT_CONTEXT cert)
 		CERT_X500_NAME_STR | CERT_NAME_STR_NO_PLUS_FLAG,
 		name, sizeof(name))) {
 	int err = GetLastError();
-	vctrace(TC_TLS, "CertNameToStr(issuer): error 0x%x (%s)\n", err,
+	vtrace(TC_TLS, "CertNameToStr(issuer): error 0x%x (%s)\n", err,
 		win32_strerror(err));
     } else {
 	vb_appendf(v, "Issuer: %s\n", name);
@@ -248,7 +248,7 @@ display_cert_chain(varbuf_t *v, PCCERT_CONTEXT cert)
 		    CERT_X500_NAME_STR | CERT_NAME_STR_NO_PLUS_FLAG,
 		    name, sizeof(name))) {
 	    int err = GetLastError();
-	    vctrace(TC_TLS, "CertNameToStr(subject): error 0x%x (%s)\n", err,
+	    vtrace(TC_TLS, "CertNameToStr(subject): error 0x%x (%s)\n", err,
 		    win32_strerror(err));
 	} else {
 	    vb_appendf(v, "CA %d Subject: %s\n", i, name);
@@ -259,7 +259,7 @@ display_cert_chain(varbuf_t *v, PCCERT_CONTEXT cert)
 		    CERT_X500_NAME_STR | CERT_NAME_STR_NO_PLUS_FLAG,
 		    name, sizeof(name))) {
 	    int err = GetLastError();
-	    vctrace(TC_TLS, "CertNameToStr(issuer): error 0x%x (%s)\n", err,
+	    vtrace(TC_TLS, "CertNameToStr(issuer): error 0x%x (%s)\n", err,
 		    win32_strerror(err));
 	} else {
 	    vb_appendf(v, "CA %d Issuer: %s\n", i, name);
@@ -288,7 +288,7 @@ display_cert_subjects(varbuf_t *v, PCCERT_CONTEXT cert)
 		CERT_X500_NAME_STR | CERT_NAME_STR_NO_PLUS_FLAG,
 		name, sizeof(name))) {
 	int err = GetLastError();
-	vctrace(TC_TLS, "CertNameToStr(subject): error 0x%x (%s)\n", err,
+	vtrace(TC_TLS, "CertNameToStr(subject): error 0x%x (%s)\n", err,
 		win32_strerror(err));
     } else {
 	char *cn = strstr(name, CN_EQ);
@@ -446,12 +446,12 @@ create_credentials_single(LPSTR friendly_name, PCredHandle creds, bool *manual)
 	}
 
 	/* Display it. */
-	vctrace(TC_TLS, "Client certificate:\n");
+	vtrace(TC_TLS, "Client certificate:\n");
 	vb_init(&v);
 	display_cert_chain(&v, cert_context);
 	s = vb_consume(&v);
 	t = indent_s(s);
-	vctrace(TC_TLS, "%s", t);
+	vtrace(TC_TLS, "%s", t);
 	Free(t);
 	Free(s);
     }
@@ -571,7 +571,7 @@ create_credentials(LPSTR friendly_name, PCredHandle creds, bool *manual)
 	 *
 	 * Try again with SCH_CREDENTIALS explicitly disabled.
 	 */
-	vctrace(TC_TLS, "sio_schannel: Got SEC_E_UNKNOWN_CREDENTIALS, retrying credential creation using SSCHANNEL_CRED.\n");
+	vtrace(TC_TLS, "sio_schannel: Got SEC_E_UNKNOWN_CREDENTIALS, retrying credential creation using SSCHANNEL_CRED.\n");
 	usc_state = USC_OFF;
 	status = create_credentials_single(friendly_name, creds, manual);
     }
@@ -598,7 +598,7 @@ get_new_client_credentials(CredHandle *creds, CtxtHandle *context)
     status = QueryContextAttributes(context, SECPKG_ATTR_ISSUER_LIST_EX,
 	    (PVOID)&issuer_list_info);
     if (status != SEC_E_OK) {
-	vctrace(TC_TLS, "QueryContextAttributes: error 0x%x (%s)\n",
+	vtrace(TC_TLS, "QueryContextAttributes: error 0x%x (%s)\n",
 		(unsigned)status, win32_strerror(status));
 	return;
     }
@@ -624,7 +624,7 @@ get_new_client_credentials(CredHandle *creds, CtxtHandle *context)
 		&find_by_issuer_params,
 		chain_context);
 	if (chain_context == NULL) {
-	    vctrace(TC_TLS, "CertFindChainInStore: error 0x%x (%s)\n",
+	    vtrace(TC_TLS, "CertFindChainInStore: error 0x%x (%s)\n",
 		    (unsigned)GetLastError(),
 		    win32_strerror(GetLastError()));
 	    break;
@@ -657,7 +657,7 @@ get_new_client_credentials(CredHandle *creds, CtxtHandle *context)
 		&new_creds,             /* (out) Cred Handle */
 		&expiry);               /* (out) Lifetime (optional) */
 	if (status != SEC_E_OK) {
-	    vctrace(TC_TLS, "AcquireCredentialsHandle: error 0x%x (%s)\n",
+	    vtrace(TC_TLS, "AcquireCredentialsHandle: error 0x%x (%s)\n",
 		    (unsigned)status, win32_strerror(status));
 	    continue;
 	}
@@ -707,7 +707,7 @@ print_hex_dump(const char *prefix, int length, unsigned char *buffer)
 	    }
 	}
 	rgbLine[cbLine++] = 0;
-	vtrace("%s %s\n", prefix, rgbLine);
+	vdtrace(TC_TLS, "%s %s\n", prefix, rgbLine);
     }
 }
 #endif /*]*/
@@ -765,7 +765,7 @@ client_handshake_loop(
 
 		/* Read it. */
 		nrw = recv(s->sock, s->rcvbuf + s->rcvbuf_len, n2read, 0);
-		vctrace(TC_TLS, "%d/%d bytes of handshake data received\n", nrw,
+		vtrace(TC_TLS, "%d/%d bytes of handshake data received\n", nrw,
 			n2read);
 		if (nrw == SOCKET_ERROR) {
 		    ret = WSAGetLastError();
@@ -836,7 +836,7 @@ client_handshake_loop(
 		&ssp_o_flags,
 		&expiry);
 
-	vctrace(TC_TLS, "InitializeSecurityContext -> 0x%x (%s)\n", (unsigned)ret,
+	vtrace(TC_TLS, "InitializeSecurityContext -> 0x%x (%s)\n", (unsigned)ret,
 		win32_strerror(ret));
 
 	/*
@@ -858,7 +858,7 @@ client_handshake_loop(
 		    FreeContextBuffer(out_buffers[0].pvBuffer);
 		    break;
 		}
-		vctrace(TC_TLS, "%d bytes of handshake data sent\n", nrw);
+		vtrace(TC_TLS, "%d bytes of handshake data sent\n", nrw);
 #if defined(VERBOSE) /*[*/
 		print_hex_dump(">enc", nrw, out_buffers[0].pvBuffer);
 #endif /*]*/
@@ -894,11 +894,11 @@ client_handshake_loop(
 	     * application protocol layer stuff. It needs to be saved. The
 	     * application layer will later decrypt it with DecryptMessage.
 	     */
-	    vctrace(TC_TLS, "Handshake was successful\n");
+	    vtrace(TC_TLS, "Handshake was successful\n");
 
 	    if (in_buffers[1].BufferType == SECBUFFER_EXTRA) {
 		/* Interestingly, in_buffers[1].pvBuffer is NULL here. */
-		vctrace(TC_TLS, "%d bytes of encrypted data saved\n",
+		vtrace(TC_TLS, "%d bytes of encrypted data saved\n",
 			(int)in_buffers[1].cbBuffer);
 		memmove(s->rcvbuf,
 			s->rcvbuf + s->rcvbuf_len - in_buffers[1].cbBuffer,
@@ -911,11 +911,11 @@ client_handshake_loop(
 	}
 
 	if (ret == SEC_E_UNSUPPORTED_FUNCTION) {
-	    vctrace(TC_TLS, "SEC_E_UNSUPPORTED_FUNCTION from InitializeSecurityContext -- usually means requested TLS version not supported by server\n");
+	    vtrace(TC_TLS, "SEC_E_UNSUPPORTED_FUNCTION from InitializeSecurityContext -- usually means requested TLS version not supported by server\n");
 	}
 
 	if (ret == SEC_E_WRONG_PRINCIPAL) {
-	    vctrace(TC_TLS, "SEC_E_WRONG_PRINCIPAL from InitializeSecurityContext -- bad server certificate\n");
+	    vtrace(TC_TLS, "SEC_E_WRONG_PRINCIPAL from InitializeSecurityContext -- bad server certificate\n");
 	}
 
 	/* Check for fatal error. */
@@ -954,7 +954,7 @@ client_handshake_loop(
 	     * Copy any leftover data from the "extra" buffer, and go around
 	     * again.
 	     */
-	    vctrace(TC_TLS, "%lu bytes of extra data copied\n",
+	    vtrace(TC_TLS, "%lu bytes of extra data copied\n",
 		    in_buffers[1].cbBuffer);
 	    memmove(s->rcvbuf,
 		    s->rcvbuf + s->rcvbuf_len - in_buffers[1].cbBuffer,
@@ -1036,7 +1036,7 @@ perform_client_handshake(
 	    DeleteSecurityContext(&s->context);
 	    return err;
 	}
-	vctrace(TC_TLS, "%d bytes of handshake data sent\n", data);
+	vtrace(TC_TLS, "%d bytes of handshake data sent\n", data);
 	FreeContextBuffer(out_buffers[0].pvBuffer);
 	out_buffers[0].pvBuffer = NULL;
     }
@@ -1063,7 +1063,7 @@ verify_server_certificate(
     DWORD usages_count     = sizeof(rgszUsages) / sizeof(LPSTR);
     PWSTR server_name_wide = NULL;
 
-    vctrace(TC_TLS, "Verifying server certificate manually\n");
+    vtrace(TC_TLS, "Verifying server certificate manually\n");
 
     /* Convert server name to Unicode. */
     server_name_size = MultiByteToWideChar(CP_ACP, 0, server_name, -1, NULL, 0);
@@ -1147,7 +1147,7 @@ display_connection_info(varbuf_t *v, CtxtHandle *context)
     status = QueryContextAttributes(context, SECPKG_ATTR_CONNECTION_INFO,
 	    (PVOID)&connection_info);
     if (status != SEC_E_OK) {
-	vctrace(TC_TLS, "QueryContextAttributes: error 0x%x (%s)\n", (unsigned)status,
+	vtrace(TC_TLS, "QueryContextAttributes: error 0x%x (%s)\n", (unsigned)status,
 		win32_strerror(status));
 	return;
     }
@@ -1328,7 +1328,7 @@ sio_init(tls_config_t *c, const char *password, sio_t *sio_ret)
 
     /* Create credentials. */
     if (create_credentials(config->client_cert, &s->client_creds, &s->manual)) {
-	vctrace(TC_TLS, "Error creating credentials\n");
+	vtrace(TC_TLS, "Error creating credentials\n");
 	goto fail;
     }
     s->client_creds_set = true;
@@ -1417,7 +1417,7 @@ sio_negotiate(sio_t sio, socket_t sock, const char *hostname, bool *data)
 	s->negotiate_pending = true;
 	return SIG_WANTMORE;
     } else if (status != 0) {
-	vctrace(TC_TLS, "Error performing handshake\n");
+	vtrace(TC_TLS, "Error performing handshake\n");
 	goto fail;
     }
 
@@ -1446,7 +1446,7 @@ sio_negotiate(sio_t sio, socket_t sock, const char *hostname, bool *data)
 	status = verify_server_certificate(remote_cert_context,
 		(LPSTR)accept_hostname, 0);
 	if (status) {
-	    vctrace(TC_TLS, "Error 0x%x authenticating server credentials\n",
+	    vtrace(TC_TLS, "Error 0x%x authenticating server credentials\n",
 		    (unsigned)status);
 	    goto fail;
 	}
@@ -1496,7 +1496,7 @@ sio_negotiate(sio_t sio, socket_t sock, const char *hostname, bool *data)
     }
 
     /* Reallocate the receive buffer. */
-    vctrace(TC_TLS, "Sizes: header %d, trailer %d, max message %d\n",
+    vtrace(TC_TLS, "Sizes: header %d, trailer %d, max message %d\n",
 	    (int)s->sizes.cbHeader, (int)s->sizes.cbTrailer,
 	    (int)s->sizes.cbMaximumMessage);
     recsz = s->sizes.cbHeader + s->sizes.cbTrailer + s->sizes.cbMaximumMessage;
@@ -1573,7 +1573,7 @@ read_decrypt(
 	if (s->rcvbuf_len == 0 || ret == SEC_E_INCOMPLETE_MESSAGE) {
 	    /* Get the data */
             nr = recv(s->sock, s->rcvbuf + s->rcvbuf_len, n2read, 0);
-	    vctrace(TC_TLS, "%d/%d bytes of encrypted application data received\n",
+	    vtrace(TC_TLS, "%d/%d bytes of encrypted application data received\n",
 		    nr, n2read);
             if (nr == SOCKET_ERROR) {
 		ret = WSAGetLastError();
@@ -1582,7 +1582,7 @@ read_decrypt(
 		break;
             } else if (nr == 0) {
 		/* Server disconnected. */
-		vctrace(TC_TLS, "Server disconnected.\n");
+		vtrace(TC_TLS, "Server disconnected.\n");
 		s->negotiated = false;
 		ret = SEC_E_OK;
 		break;
@@ -1610,7 +1610,7 @@ read_decrypt(
 	ret = DecryptMessage(context, &message, 0, NULL);
 	if (ret == SEC_I_CONTEXT_EXPIRED) {
 	    /* Server signalled end of session. Treat it like EOF. */
-	    vctrace(TC_TLS, "Server signaled end of session.\n");
+	    vtrace(TC_TLS, "Server signaled end of session.\n");
 	    s->negotiated = false;
 	    ret = SEC_E_OK;
 	    break;
@@ -1657,12 +1657,12 @@ read_decrypt(
 		    data_buffer_ptr->cbBuffer);
 	    s->prbuf_len = data_buffer_ptr->cbBuffer;
 	    s->rcvbuf_len = 0;
-	    vctrace(TC_TLS, "Got %lu decrypted bytes\n", data_buffer_ptr->cbBuffer);
+	    vtrace(TC_TLS, "Got %lu decrypted bytes\n", data_buffer_ptr->cbBuffer);
 	}
 
 	/* Move any "extra" data to the receive buffer for next time. */
 	if (extra_buffer_ptr != NULL) {
-	    vctrace(TC_TLS, "%d bytes extra after decryption\n",
+	    vtrace(TC_TLS, "%d bytes extra after decryption\n",
 		    (int)extra_buffer_ptr->cbBuffer);
 	    memmove(s->rcvbuf, extra_buffer_ptr->pvBuffer,
 		    extra_buffer_ptr->cbBuffer);
@@ -1676,7 +1676,7 @@ read_decrypt(
 	 */
 	if (ret == SEC_I_RENEGOTIATE) {
 	    /* The server wants to perform another handshake sequence. */
-	    vctrace(TC_TLS, "Server requested renegotiate\n");
+	    vtrace(TC_TLS, "Server requested renegotiate\n");
 	    ret = client_handshake_loop(s, false);
 	    if (ret != SEC_E_OK) {
 		s->negotiated = false;
@@ -1738,7 +1738,7 @@ encrypt_send(
     /* Send the encrypted data to the server. */
     nw = send(s->sock, s->sendbuf,
 	    buffers[0].cbBuffer + buffers[1].cbBuffer + buffers[2].cbBuffer, 0);
-	vctrace(TC_TLS, "%d bytes of encrypted data sent\n", nw);
+	vtrace(TC_TLS, "%d bytes of encrypted data sent\n", nw);
     if (nw < 0) {
 	ret = WSAGetLastError();
 	sioc_set_error("send: error %d (%s)", (int)ret, win32_strerror(ret));
@@ -1777,7 +1777,7 @@ disconnect_from_server(schannel_sio_t *s)
 
     status = ApplyControlToken(&s->context, &out_buffer);
     if (FAILED(status)) {
-	vctrace(TC_TLS, "ApplyControlToken: error 0x%x (%s)\n", (unsigned)status,
+	vtrace(TC_TLS, "ApplyControlToken: error 0x%x (%s)\n", (unsigned)status,
 		win32_strerror(status));
 	return status;
     }
@@ -1812,7 +1812,7 @@ disconnect_from_server(schannel_sio_t *s)
 	    &expiry);
 
     if (FAILED(status)) {
-	vctrace(TC_TLS, "InitializeSecurityContext: error 0x%x (%s)%s\n",
+	vtrace(TC_TLS, "InitializeSecurityContext: error 0x%x (%s)%s\n",
 		(unsigned)status, win32_strerror(status),
 		explain_error(status));
 	return status;
@@ -1826,17 +1826,17 @@ disconnect_from_server(schannel_sio_t *s)
 	nw = send(s->sock, (char *)outbuf, n2w, 0);
 	if (nw == SOCKET_ERROR) {
 	    status = WSAGetLastError();
-	    vctrace(TC_TLS, "send: error %d (%s)\n", (int)status,
+	    vtrace(TC_TLS, "send: error %d (%s)\n", (int)status,
 		    win32_strerror(status));
 	} else {
-	    vctrace(TC_TLS, "%d bytes of handshake data sent\n", nw);
+	    vtrace(TC_TLS, "%d bytes of handshake data sent\n", nw);
 #if defined(VERBOSE) /*[*/
 	    print_hex_dump(">enc", nw, outbuf);
 #endif /*]*/
 	}
 	FreeContextBuffer(outbuf);
     }
-    vctrace(TC_TLS, "Sent TLS disconnect\n");
+    vtrace(TC_TLS, "Sent TLS disconnect\n");
 
     return status;
 }
@@ -1887,14 +1887,14 @@ sio_read(sio_t sio, char *buf, size_t buflen)
 	    return SIO_EWOULDBLOCK;
 	}
 	s->negotiated = false;
-	vctrace(TC_TLS, "sio_read: fatal error, ret = 0x%x\n", (unsigned)ret);
+	vtrace(TC_TLS, "sio_read: fatal error, ret = 0x%x\n", (unsigned)ret);
 	return SIO_FATAL_ERROR;
     }
 
     if (!renegotiated && s->prbuf_len == 0) {
 	/* End of file. */
 	s->negotiated = false;
-	vctrace(TC_TLS, "sio_read: EOF\n");
+	vtrace(TC_TLS, "sio_read: EOF\n");
 	return SIO_EOF;
     }
 

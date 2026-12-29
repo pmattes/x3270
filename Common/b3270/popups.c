@@ -61,8 +61,8 @@ static stored_popup_t *sp_last = NULL;
 static bool popups_ready = false;
 
 static const char *error_types[] = {
-    PtConnectionError,
-    PtError
+    PtError,
+    PtConnectionError
 };
 
 /* Store a pending pop-up. */

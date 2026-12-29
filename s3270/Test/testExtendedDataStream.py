@@ -74,7 +74,7 @@ class TestS3270ExtendedDataStream(cti):
         self.assertFalse(r.ok)
         self.assertEqual('oversize value must be <cols>x<rows>', r.json()['result'][0])
 
-        self.get(f'http://127.0.0.1:{port}/3270/rest/json/Quit(-force)')
+        self.get(f'http://127.0.0.1:{port}/3270/rest/json/Quit()')
         self.vgwait(s3270)
         self.assertEqual(b'', s3270.stderr.read())
         s3270.stderr.close()
@@ -90,11 +90,12 @@ class TestS3270ExtendedDataStream(cti):
                 self.check_listen(port)
                 ts.close()
 
+                self.get(f'http://127.0.0.1:{port}/3270/rest/json/Quit()')
+                self.vgwait(s3270)
+
                 warning = b'\n'.join([warnings.get(), warnings.get()]).decode('utf8')
                 self.assertEqual(error, warning)
 
-                self.get(f'http://127.0.0.1:{port}/3270/rest/json/Quit(-force)')
-                self.vgwait(s3270)
                 warnings.close()
                 s3270.stderr.close()
 
@@ -103,15 +104,12 @@ class TestS3270ExtendedDataStream(cti):
         s3270 = Popen(vgwrap(['s3270', '-httpd', str(port), '-oversize', '-128x128']),
                       stdin=DEVNULL, stdout=DEVNULL, stderr=PIPE)
         self.children.append(s3270)
-        warnings = pipeq.pipeq(self, s3270.stderr)
         self.check_listen(port)
         ts.close()
 
-        self.assertEqual(b'Invalid oversize syntax: -128x128', warnings.get())
-
-        self.get(f'http://127.0.0.1:{port}/3270/rest/json/Quit(-force)')
+        self.get(f'http://127.0.0.1:{port}/3270/rest/json/Quit()')
         self.vgwait(s3270)
-        warnings.close()
+        self.assertEqual(b'Invalid oversize syntax: -128x128', s3270.stderr.read().strip())
         s3270.stderr.close()
 
     # s3270 extended data stream test

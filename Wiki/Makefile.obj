@@ -53,4 +53,13 @@ wc3270_Default_keymap.mw: $(TOP)/Common/fb-c3270 $(THIS)/mkkeymap.py
 wx3270_Default_keymap.mw: $(THIS)/Default.wx3270 $(THIS)/mkkeymap.py
 	$(PYTHON) $(THIS)/mkkeymap.py --input $< --emulator wx3270 --output $@
 
+install: all $(THIS)/update_wiki.py
+	$(PYTHON) $(THIS)/update_wiki.py \
+		Downloads.mw Downloads \
+		Release_Notes.mw Release_Notes \
+		x3270_Default_keymap.mw 'x3270/Default keymap' \
+		c3270_Default_keymap.mw 'c3270/Default keymap' \
+		wc3270_Default_keymap.mw 'wc3270/Default keymap' \
+		wx3270_Default_keymap.mw 'wx3270/Default keymap'
+
 clean:

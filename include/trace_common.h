@@ -32,15 +32,17 @@
 
 /* Trace categories. */
 typedef enum {
+    TC_DATA,		/* Host data */
+    TC_DNS,		/* Name resolution operations */
     TC_FT,		/* File transfer */
     TC_HTTPD,		/* HTTP server */
     TC_INFRA,		/* Infrastructure */
-    TC_KYBD,		/* Keyboard */
+    TC_KEYMAP,		/* Keymap */
+    TC_KYBD,		/* Keyboard (except keymap) */
     TC_PRINT,		/* Printing */
     TC_PROXY,		/* Proxy protocols */
     TC_SCHED,		/* Scheduler */
     TC_SCRIPT,		/* Script operations */
-    TC_DNS,		/* Name resolution operations */
     TC_SOCKET,		/* Socket operations */
     TC_TASK,		/* Task operations */
     TC_TELNET,		/* TELNET protocol */
@@ -55,13 +57,12 @@ extern const char *cats[];
 const char *rcba(int baddr);
 
 void _trace_ds(const char *fmt, ...) printflike(1, 2);
-void _vtrace(const char *fmt, ...) printflike(1, 2);
-void _vctrace(tc_t, const char *fmt, ...) printflike(2, 3);
-void _vcdtrace(tc_t, const char *fmt, ...) printflike(2, 3);
-bool trace_detail_enabled(tc_t);
+void _vtrace(tc_t, const char *fmt, ...) printflike(2, 3);
+void _vdtrace(tc_t, const char *fmt, ...) printflike(2, 3);
+bool trace_detail_enabled(tc_t category);
+bool trace_enabled(tc_t category);
 
 extern FILE *tracef;
-#define trace_ds(...)	if (tracef != NULL) { _trace_ds(__VA_ARGS__); }
-#define vtrace(...)	if (tracef != NULL) { _vtrace(__VA_ARGS__); }
-#define vctrace(...)	if (tracef != NULL) { _vctrace(__VA_ARGS__); }
-#define vcdtrace(tc, ...) if (tracef != NULL && trace_detail_enabled(tc)) { _vcdtrace(tc, __VA_ARGS__); }
+#define trace_ds(...)	  if (trace_enabled(TC_DATA))   { _trace_ds(__VA_ARGS__); }
+#define vtrace(tc, ...)  if (trace_enabled(tc))        { _vtrace(tc, __VA_ARGS__); }
+#define vdtrace(tc, ...) if (trace_detail_enabled(tc)) { _vdtrace(tc, __VA_ARGS__); }

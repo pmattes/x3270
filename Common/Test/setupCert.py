@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Copyright (c) 2021-2022 Paul Mattes.
+# Copyright (c) 2021-2026 Paul Mattes.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -29,7 +29,7 @@
 
 import sys
 import os
-from subprocess import Popen, PIPE, DEVNULL
+from subprocess import run, Popen, PIPE, DEVNULL
 
 script = 'Common.Test.setupCert'
 
@@ -67,7 +67,7 @@ if __name__ == '__main__':
                 if os.getuid() != 0:
                     print('Need to run this script as root.')
                     exit(1)
-                assert 0 == os.system('security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain Common/Test/tls/myCA.pem')
+                assert 0 == run(['security', 'add-trusted-cert', '-d', '-r', 'trustRoot', '-k', '/Library/Keychains/System.keychain', 'Common/Test/tls/myCA.pem']).returncode
                 if present():
                     print(f"Done. To reverse, run '{sys.executable} -m {script} -reverse' as root")
                 else:
@@ -81,7 +81,7 @@ if __name__ == '__main__':
             if os.getuid() != 0:
                 print('Need to run this script as root.')
                 exit(1)
-            assert 0 == os.system('security remove-trusted-cert -d Common/Test/tls/myCA.pem')
+            assert 0 == run(['security', 'remove-trusted-cert', '-d', 'Common/Test/tls/myCA.pem']).returncode
             if not present():
                 print('Reversed.')
             else:
@@ -93,7 +93,7 @@ if __name__ == '__main__':
         # Windows.
         if apply:
             if not present():
-                assert 0 == os.system('powershell Common\\Test\\tls\\addrootca.ps1')
+                assert 0 == run(['powershell', 'Common\\Test\\tls\\addrootca.ps1']).returncode
                 if present():
                     print(f"Done. To reverse, run '{sys.executable} -m {script} -reverse' (runs elevated)")
                     exit(0)
@@ -106,7 +106,7 @@ if __name__ == '__main__':
 
         # Revert.
         if present():
-            assert 0 == os.system('powershell Common\\Test\\tls\\rmrootca.ps1')
+            assert 0 == run(['powershell', 'Common\\Test\\tls\\rmrootca.ps1']).returncode
             if not present():
                 print('Done.')
                 exit(0)

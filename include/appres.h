@@ -56,7 +56,6 @@ typedef struct {
     bool	 contention_resolution;
     char	*dbcs_cgcsgid;
     bool	 debug_tracing;
-    char	*detail_trace;
     char	*devname;	/* for 5250 */
     bool	 disconnect_clear;
     bool	 extended_data_stream;
@@ -110,9 +109,11 @@ typedef struct {
     bool	 socket;
     char	*suppress_actions;
     char	*termname;
+    char	*trace_detail;
     char	*trace_dir;
     char	*trace_file;
     char	*trace_file_size;
+    char	*trace_mask;
     bool	 trace_monitor;
     bool	 unlock_delay;
     int		 unlock_delay_ms;

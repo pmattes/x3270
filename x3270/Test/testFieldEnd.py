@@ -29,7 +29,7 @@
 
 import os
 import shutil
-from subprocess import Popen, PIPE, DEVNULL
+from subprocess import run, Popen, PIPE, DEVNULL
 import tempfile
 import unittest
 
@@ -88,7 +88,7 @@ class TestX3270FieldEnd(cti):
 
                 # Send End.
                 # XXX: The Timing Mark helps, but does not ensure that the key was processed.
-                os.system(f'DISPLAY={v.Display} xdotool windowfocus --sync {window_id} key --window {window_id} End')
+                run(['xdotool', 'windowfocus', '--sync', window_id, 'key', '--window', window_id, 'End'], env=v.Env)
                 p.send_tm()
 
                 # Verify the cursor moved to the end of the field.

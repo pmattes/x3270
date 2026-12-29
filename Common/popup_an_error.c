@@ -171,6 +171,6 @@ trace_error(pae_t type, const char *message)
     }
 
     res = vb_consume(&r);
-    vtrace("Error: %s%s\n", (type == ET_CONNECT)? "Connection failed:^J": "", res);
+    vtrace(TC_INFRA, "Error: %s%s\n", (type == ET_CONNECT)? "Connection failed:^J": "", res);
     Free(res);
 }

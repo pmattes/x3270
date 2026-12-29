@@ -283,8 +283,6 @@ static void menubar_codepage(bool ignored _is_unused);
 static void menubar_keyboard_disable(bool ignored _is_unused);
 static void screensave_option(Widget w, XtPointer client_data, XtPointer call_data);
 
-#define NO_BANG(s)	(((s)[0] == '!')? (s) + 1: (s))
-
 #include "dot.bm"
 #include "dot15.bm"
 #include "dot20.bm"

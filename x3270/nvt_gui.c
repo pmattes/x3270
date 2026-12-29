@@ -71,7 +71,7 @@ xterm_text_gui(unsigned short code, const char *text)
 	screen_set_title(text);
 	break;
     case 50:	/* font */
-	screen_newfont(text, False, False);
+	screen_newfont(text, false, false);
 	break;
     default:
 	break;

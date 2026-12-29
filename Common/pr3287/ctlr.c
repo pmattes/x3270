@@ -2075,7 +2075,7 @@ print_eoj(void)
     /* Close the stream to the print process. */
 #if defined(_WIN32) /*[*/
     if (ws_initted) {
-	vctrace(TC_TN3270, "End of print job.\n");
+	vtrace(TC_TN3270, "End of print job.\n");
 	if (options.trnpost != NULL && copyfile(options.trnpost) < 0) {
 	    rc = -1;
 	}
@@ -2086,7 +2086,7 @@ print_eoj(void)
     }
 #else /*]*/
     if (prfile != NULL) {
-	vctrace(TC_TN3270, "End of print job.\n");
+	vtrace(TC_TN3270, "End of print job.\n");
 	if (options.trnpost != NULL && copyfile(options.trnpost) < 0) {
 	    rc = -1;
 	}

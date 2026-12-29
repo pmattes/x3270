@@ -27,9 +27,10 @@
 #
 # x3270 MoveCursor tests
 
+from asyncio import run
 import os
 import shutil
-from subprocess import Popen, PIPE, DEVNULL
+from subprocess import run, Popen, PIPE, DEVNULL
 import tempfile
 import unittest
 
@@ -78,7 +79,7 @@ class TestX3270MoveCursor(cti):
                 window_id = r.json()['result'][0]
 
                 # Try clicking, invalidly.
-                os.system(f'DISPLAY={v.Display} xdotool windowfocus --sync {window_id} mousemove --window {window_id} 50 50 click 1')
+                run(['xdotool', 'windowfocus', '--sync', window_id, 'mousemove', '--window', window_id, '50', '50', 'click', '1'], env=v.Env)
                 self.try_until(lambda: self.find_window(v.Env, 'X3270 Error'), 4, 'Error pop-up did not appear')
 
                 # Verify the error pop-up contents.

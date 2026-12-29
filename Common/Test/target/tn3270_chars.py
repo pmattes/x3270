@@ -78,7 +78,7 @@ def build_screen(graphic_escape: bool, numeric_order: bool = False) -> bytes:
     return ret
 
 class chars(tn3270.tn3270_server):
-    '''TN3270 protocol server for EBCDIC character testing.'''
+    '''TN3270 protocol server for EBCDIC character testing'''
 
     graphic_escape = False
     numeric_order = False

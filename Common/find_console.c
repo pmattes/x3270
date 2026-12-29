@@ -32,6 +32,8 @@
 
 #include "globals.h"
 
+#include <assert.h>
+#include <limits.h>
 #include "appres.h"
 #include "find_console.h"
 #include "txa.h"
@@ -68,9 +70,6 @@ find_in_path(const char *program)
 #    define ACCESS_OK	R_OK
 #    define SEP_CHAR	';'
 #   endif /*]*/
-    char *path;
-    char *sep;
-    const char *xpath;
 
     /* Check for absolute path. */
 #if !defined(_WIN32) /*[*/
@@ -83,6 +82,7 @@ find_in_path(const char *program)
     }
 #endif /*]*/
 
+    const char *xpath;
 #if defined(_WIN32) /*[*/
     /* Try the install directory. */
     xpath = txAsprintf("%s%s", instdir, program);
@@ -92,7 +92,8 @@ find_in_path(const char *program)
 #endif /*]*/
 
     /* Walk $PATH. */
-    path = getenv("PATH");
+    char *path = getenv("PATH");
+    char *sep;
     while ((sep = strchr(path, SEP_CHAR)) != NULL) {
 	if (sep != path) {
 	    xpath = txAsprintf("%.*s%c%s", (int)(sep - path), path, DIR_CHAR, program);
@@ -105,11 +106,23 @@ find_in_path(const char *program)
     if (*path) {
 	xpath = txAsprintf("%s%c%s", path, DIR_CHAR, program);
 	if (access(xpath, ACCESS_OK) == 0) {
-	    return xpath;
+	    goto success;
 	}
     }
 
     return NULL;
+
+success:
+#if !defined(_WIN32) /*[*/
+    /* Make sure the path is absolute. */
+    if (xpath[0] != DIR_CHAR) {
+	char *cwd = Malloc(PATH_MAX);
+        assert(getcwd(cwd, PATH_MAX) != NULL);
+        xpath = txAsprintf("%s/%s", cwd, xpath);
+        Free(cwd);
+    }
+#endif /*]*/
+    return xpath;
 }
 
 #if !defined(_WIN32) /*[*/

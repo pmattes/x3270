@@ -447,7 +447,7 @@ connect_to(int ix, bool noisy, bool *pending)
 
     if (numeric_host_and_port(&haddr[ix].sa, ha_len[ix], hn, sizeof(hn), pn,
 		sizeof(pn), &errmsg)) {
-	vctrace(TC_SOCKET, "Trying %s, port %s...\n", hn, pn);
+	vtrace(TC_SOCKET, "Trying %s, port %s...\n", hn, pn);
 	telnet_gui_connecting(hn, pn);
 	Replace(numeric_host, NewString(hn));
 	Replace(numeric_port, NewString(pn));
@@ -481,7 +481,7 @@ connect_to(int ix, bool noisy, bool *pending)
     /* connect */
     if (connect(sock, &haddr[ix].sa, ha_len[ix]) == -1) {
 	if (IS_EWOULDBLOCK(socket_errno()) || IS_EINPROGRESS(socket_errno())) {
-	    vctrace(TC_SOCKET, "TCP connection pending.\n");
+	    vtrace(TC_SOCKET, "TCP connection pending.\n");
 	    *pending = true;
 #if !defined(_WIN32) /*[*/
 	    output_id = AddOutput(sock, output_possible);
@@ -889,7 +889,7 @@ send_nop(ioid_t id _is_unused)
 
     if (cstate >= TELNET_PENDING) {
 	net_rawout(nop, sizeof(nop));
-	vctrace(TC_TELNET, "SENT NOP\n");
+	vtrace(TC_TELNET, "SENT NOP\n");
     }
     nop_timeout_id = AddTimeOut(appres.nop_seconds * 1000, send_nop);
 }
@@ -986,7 +986,7 @@ net_connected(void)
     }
 
     if (cstate != TLS_PENDING && !proxy_pending) {
-	vctrace(TC_SOCKET, "Connected to %s, port %u.\n", hostname, current_port);
+	vtrace(TC_SOCKET, "Connected to %s, port %u.\n", hostname, current_port);
     }
 
     if (ut_getenv("BLOCKING_CONNECT") != NULL && non_blocking() < 0) {
@@ -1002,7 +1002,7 @@ net_connected(void)
 	proxy_pending = false;
 
 	/* Negotiate with the proxy. */
-	vctrace(TC_PROXY, "Connected to proxy server %s, port %u.\n", proxy_host,
+	vtrace(TC_PROXY, "Connected to proxy server %s, port %u.\n", proxy_host,
 		proxy_port);
 
 	change_cstate(PROXY_PENDING, "net_connected");
@@ -1013,7 +1013,7 @@ net_connected(void)
 	    return;
 	}
 	if (ret == PX_WANTMORE) {
-	    vctrace(TC_PROXY, "Proxy needs more data\n");
+	    vtrace(TC_PROXY, "Proxy needs more data\n");
 	    return;
 	}
     }
@@ -1033,14 +1033,14 @@ net_connected(void)
 	    return;
 	}
 	if (rv == SIG_WANTMORE) {
-	    vctrace(TC_TLS, "Need more TLS data\n");
+	    vtrace(TC_TLS, "Need more TLS data\n");
 	    return;
 	}
 
 	secure_connection = true;
 	session = indent_s(sio_session_info(sio));
 	cert = indent_s(sio_server_cert_info(sio));
-	vctrace(TC_TLS, "Connection is now secure.\n"
+	vtrace(TC_TLS, "Connection is now secure.\n"
 		"Provider: %s\n"
 		"Session:\n%s\nServer certificate:\n%s\n",
 		sio_provider(), session, cert);
@@ -1055,7 +1055,7 @@ net_connected(void)
     net_connected_complete();
 
     if (data) {
-	vctrace(TC_SOCKET, "Reading extra data after negotiation\n");
+	vtrace(TC_SOCKET, "Reading extra data after negotiation\n");
 	net_input(INVALID_IOSRC, NULL_IOID);
     }
 }
@@ -1133,7 +1133,7 @@ connection_complete(void)
 static void
 net_pre_close(const char *why)
 {
-    vctrace(TC_SOCKET, "net_pre_close: %s\n", why);
+    vtrace(TC_SOCKET, "net_pre_close: %s\n", why);
 
     /* Stop resolution. */
     if (host_rp != NULL) {
@@ -1147,7 +1147,7 @@ net_pre_close(const char *why)
     if (sock != INVALID_SOCKET) {
 	SOCK_CLOSE(sock);
 	sock = INVALID_SOCKET;
-	vctrace(TC_SOCKET, "SENT disconnect\n");
+	vtrace(TC_SOCKET, "SENT disconnect\n");
     }
 
     /* Cancel the timeout. */
@@ -1172,7 +1172,7 @@ output_possible(iosrc_t fd _is_unused, ioid_t id _is_unused)
     sockaddr_46_t sa;
     socklen_t len = sizeof(sa);
 
-    vctrace(TC_SOCKET, "Output possible\n");
+    vtrace(TC_SOCKET, "Output possible\n");
 
     /*
      * Do a getpeername() to see if we are connected. If not, try a recv(),
@@ -1184,7 +1184,7 @@ output_possible(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	socklen_t len = sizeof(e);
 
 	if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &e, &len) >= 0) {
-	    vctrace(TC_SOCKET, "RCVD socket error %d (%s)\n", e, strerror(e));
+	    vtrace(TC_SOCKET, "RCVD socket error %d (%s)\n", e, strerror(e));
 	    net_pre_close("output_possible: async error");
 	    while (++ha_ix < num_ha) {
 		bool pending;
@@ -1308,28 +1308,24 @@ net_eor_resume(ioid_t id _is_unused)
 	    return;
 	}
 	if (eor && cp < netrbuf + res.buflen - 1) {
-	    trace_rollover_check();
 	    eor_resume.offset = (cp + 1) - netrbuf;
-	    eor_id = AddTimeOut(0, net_eor_resume);
+	    eor_id = AddWork(net_eor_resume);
 	    return;
 	}
     }
 
 #if defined(_WIN32) /*[*/
     if (res.close) {
-	vctrace(TC_SOCKET, "RCVD disconnect\n");
+	vtrace(TC_SOCKET, "RCVD disconnect\n");
 	host_disconnect(false);
     }
 #endif /*]*/
 
     /* We've exhausted the input, start listening again. */
     if (PCONNECTED) {
-	vctrace(TC_SOCKET, "eor_resume: buffer exhausted, resuming input\n");
+	vtrace(TC_SOCKET, "eor_resume: buffer exhausted, resuming input\n");
 	x_add_input(sock);
     }
-
-    /* See if it's time to roll over the trace file. */
-    trace_rollover_check();
 }
 
 /*
@@ -1364,11 +1360,11 @@ net_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 
 #if defined(_WIN32) /*[*/
     sched_get_network_events(sock, &events);
-    vctrace(TC_SOCKET, "net_input: NetworkEvents %s\n", sched_expand_network_events(events.lNetworkEvents))
+    vtrace(TC_SOCKET, "net_input: NetworkEvents %s\n", sched_expand_network_events(events.lNetworkEvents))
     if (cstate == TCP_PENDING) {
 	if (events.lNetworkEvents & FD_CONNECT) {
 	    if (events.iErrorCode[FD_CONNECT_BIT] != 0) {
-		vctrace(TC_SOCKET, "RCVD socket error %d (%s)\n", events.iErrorCode[FD_CONNECT_BIT],
+		vtrace(TC_SOCKET, "RCVD socket error %d (%s)\n", events.iErrorCode[FD_CONNECT_BIT],
 			win32_strerror(events.iErrorCode[FD_CONNECT_BIT]));
 		if (ha_ix == num_ha - 1) {
 		    connect_error("%s%s, port %d: %s",
@@ -1399,7 +1395,7 @@ net_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 		}
 	    }
 	} else {
-	    vctrace(TC_SOCKET, "Spurious net_input call\n");
+	    vtrace(TC_SOCKET, "Spurious net_input call\n");
 	    return;
 	}
     }
@@ -1410,7 +1406,7 @@ net_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	proxy_negotiate_ret_t ret = proxy_continue(sock);
 
 	if (ret == PX_WANTMORE) {
-	    vctrace(TC_PROXY, "Proxy needs more data\n");
+	    vtrace(TC_PROXY, "Proxy needs more data\n");
 	    return;
 	}
 	if (ret == PX_FAILURE) {
@@ -1441,7 +1437,7 @@ net_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 
     nvt_data = 0;
 
-    vctrace(TC_SOCKET, "Reading host socket%s\n", secure_connection? " via TLS": "");
+    vtrace(TC_SOCKET, "Reading host socket%s\n", secure_connection? " via TLS": "");
 
     if (secure_connection) {
 	/*
@@ -1466,11 +1462,11 @@ net_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	}
     }
     gettimeofday(&net_last_recv_ts, NULL);
-    vctrace(TC_SOCKET, "Host socket read complete nr=%d\n", nr);
+    vtrace(TC_SOCKET, "Host socket read complete nr=%d\n", nr);
     if (nr < 0) {
 	if ((secure_connection && nr == SIO_EWOULDBLOCK) ||
 	    (!secure_connection && IS_EWOULDBLOCK(socket_errno()))) {
-	    vctrace(TC_SOCKET, "EWOULDBLOCK\n");
+	    vtrace(TC_SOCKET, "EWOULDBLOCK\n");
 	    return;
 	}
 	if (secure_connection && !ignore_tls) {
@@ -1484,12 +1480,12 @@ net_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	}
 #if defined(LOCAL_PROCESS) /*[*/
 	if (errno == EIO && local_process) {
-	    vctrace(TC_SOCKET, "RCVD local process disconnect\n");
+	    vtrace(TC_SOCKET, "RCVD local process disconnect\n");
 	    host_disconnect(false);
 	    return;
 	}
 #endif /*]*/
-	vctrace(TC_SOCKET, "RCVD socket error %d (%s)\n", socket_errno(),
+	vtrace(TC_SOCKET, "RCVD socket error %d (%s)\n", socket_errno(),
 		socket_strerror(socket_errno()));
 	if (cstate == TCP_PENDING) {
 	    if (ha_ix == num_ha - 1) {
@@ -1518,7 +1514,7 @@ net_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 	return;
     } else if (nr == 0) {
 	/* Host disconnected. */
-	vctrace(TC_SOCKET, "RCVD disconnect\n");
+	vtrace(TC_SOCKET, "RCVD disconnect\n");
 	host_disconnect(false);
 	return;
     }
@@ -1558,16 +1554,15 @@ net_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
 		return;
 	    }
 	    if (eor && cp < netrbuf + nr - 1) {
-		trace_rollover_check();
 		x_remove_input();
 		eor_resume.offset = (cp + 1) - netrbuf;
 		eor_resume.buflen = nr;
-		vctrace(TC_SOCKET, "net_input: EOR with %zd bytes left, suspending input\n",
+		vtrace(TC_SOCKET, "net_input: EOR with %zd bytes left, suspending input\n",
 			eor_resume.buflen - eor_resume.offset);
 #if defined(_WIN32) /*[*/
 		eor_resume.close = (events.lNetworkEvents & FD_CLOSE) != 0;
 #endif /*]*/
-		eor_id = AddTimeOut(0, net_eor_resume);
+		eor_id = AddWork(net_eor_resume);
 		return;
 	    }
 #if defined(LOCAL_PROCESS) /*[*/
@@ -1584,22 +1579,18 @@ net_input(iosrc_t fd _is_unused, ioid_t id _is_unused)
     if (events.lNetworkEvents & FD_CLOSE) {
 	if (nr > 0) {
 	    /* We processed some input, give it a chance to be digested before processing EOF. */
-	    trace_rollover_check();
 	    x_remove_input();
 	    eor_resume.offset = (cp + 1) - netrbuf;
 	    eor_resume.buflen = nr;
-	    vctrace(TC_SOCKET, "net_input: deferring FD_CLOSE processing\n");
+	    vtrace(TC_SOCKET, "net_input: deferring FD_CLOSE processing\n");
 	    eor_resume.close = true;
-	    eor_id = AddTimeOut(0, net_eor_resume);
+	    eor_id = AddWork(net_eor_resume);
 	    return;
 	}
-	vctrace(TC_SOCKET, "RCVD disconnect\n");
+	vtrace(TC_SOCKET, "RCVD disconnect\n");
 	host_disconnect(false);
     }
 #endif /*]*/
-
-    /* See if it's time to roll over the trace file. */
-    trace_rollover_check();
 }
 
 /*
@@ -1642,7 +1633,7 @@ send_naws(void)
     sprintf(naws_msg + naws_len, "%c%c", IAC, SE);
     naws_len += 2;
     net_rawout((unsigned char *)naws_msg, naws_len);
-    vctrace(TC_TELNET, "SENT %s NAWS %d %d %s\n", cmd(SB), XMIT_COLS, XMIT_ROWS, cmd(SE));
+    vtrace(TC_TELNET, "SENT %s NAWS %d %d %s\n", cmd(SB), XMIT_COLS, XMIT_ROWS, cmd(SE));
 }
 
 
@@ -1809,7 +1800,7 @@ telnet_fsm(unsigned char c, bool *eor)
 	break;
     case TNS_IAC:	/* process a telnet command */
 	if (c != EOR && c != IAC) {
-	    vctrace(TC_TELNET, "RCVD %s ", cmd(c));
+	    vtrace(TC_TELNET, "RCVD %s ", cmd(c));
 	}
 	switch (c) {
 	case IAC:	/* escaped IAC, insert it */
@@ -1855,7 +1846,7 @@ telnet_fsm(unsigned char c, bool *eor)
 	    } else {
 		popup_an_error("EOR received when not in 3270 mode, ignored");
 	    }
-	    vctrace(TC_TELNET, "RCVD EOR\n");
+	    vtrace(TC_TELNET, "RCVD EOR\n");
 	    ibptr = ibuf;
 	    telnet_state = TNS_DATA;
 	    *eor = true;
@@ -1880,7 +1871,7 @@ telnet_fsm(unsigned char c, bool *eor)
 	    sbptr = sbbuf;
 	    break;
 	case DM:
-	    vtrace("\n");
+	    vtrace(TC_TELNET, "\n");
 	    if (syncing) {
 		syncing = 0;
 		x_except_on(sock);
@@ -1889,17 +1880,17 @@ telnet_fsm(unsigned char c, bool *eor)
 	    break;
 	case GA:
 	case NOP:
-	    vtrace("\n");
+	    vtrace(TC_TELNET, "\n");
 	    telnet_state = TNS_DATA;
 	    break;
 	default:
-	    vtrace("???\n");
+	    vtrace(TC_TELNET, "???\n");
 	    telnet_state = TNS_DATA;
 	    break;
 	}
 	break;
     case TNS_WILL:	/* telnet WILL DO OPTION command */
-	vtrace("%s\n", opt(c));
+	vtrace(TC_TELNET, "%s\n", opt(c));
 	switch (c) {
 	case TELOPT_SGA:
 	case TELOPT_BINARY:
@@ -1912,14 +1903,14 @@ telnet_fsm(unsigned char c, bool *eor)
 		    hisopts[c] = 1;
 		    do_opt[2] = c;
 		    net_rawout(do_opt, sizeof(do_opt));
-		    vctrace(TC_TELNET, "SENT %s %s\n", cmd(DO), opt(c));
+		    vtrace(TC_TELNET, "SENT %s %s\n", cmd(DO), opt(c));
 
 		    /* For UTS, volunteer to do EOR when they do. */
 		    if (c == TELOPT_EOR && !myopts[c]) {
 			myopts[c] = 1;
 			will_opt[2] = c;
 			net_rawout(will_opt, sizeof(will_opt));
-			vctrace(TC_TELNET, "SENT %s %s\n", cmd(WILL), opt(c));
+			vtrace(TC_TELNET, "SENT %s %s\n", cmd(WILL), opt(c));
 		    }
 
 		    check_in3270();
@@ -1930,18 +1921,18 @@ telnet_fsm(unsigned char c, bool *eor)
 	default:
 	    dont_opt[2] = c;
 	    net_rawout(dont_opt, sizeof(dont_opt));
-	    vctrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(c));
+	    vtrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(c));
 	    break;
 	}
 	telnet_state = TNS_DATA;
 	break;
     case TNS_WONT:	/* telnet WONT DO OPTION command */
-	vctrace(TC_TELNET, "%s\n", opt(c));
+	vtrace(TC_TELNET, "%s\n", opt(c));
 	if (hisopts[c]) {
 	    hisopts[c] = 0;
 	    dont_opt[2] = c;
 	    net_rawout(dont_opt, sizeof(dont_opt));
-	    vctrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(c));
+	    vtrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(c));
 	    check_in3270();
 	    check_linemode(false);
 	} else if (c == TELOPT_TN3270E && myopts[c]) {
@@ -1952,14 +1943,14 @@ telnet_fsm(unsigned char c, bool *eor)
 	    myopts[c] = 0;
 	    wont_opt[2] = c;
 	    net_rawout(wont_opt, sizeof(wont_opt));
-	    vctrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(c));
+	    vtrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(c));
 	    check_in3270();
 	    check_linemode(false);
 	}
 	telnet_state = TNS_DATA;
 	break;
     case TNS_DO:	/* telnet PLEASE DO OPTION command */
-	vtrace("%s\n", opt(c));
+	vtrace(TC_TELNET, "%s\n", opt(c));
 	switch (c) {
 	case TELOPT_BINARY:
 	case TELOPT_EOR:
@@ -2006,7 +1997,7 @@ telnet_fsm(unsigned char c, bool *eor)
 		}
 		will_opt[2] = c;
 		net_rawout(will_opt, sizeof(will_opt));
-		vctrace(TC_TELNET, "SENT %s %s\n", cmd(WILL), opt(c));
+		vtrace(TC_TELNET, "SENT %s %s\n", cmd(WILL), opt(c));
 		check_in3270();
 		check_linemode(false);
 	    }
@@ -2023,7 +2014,7 @@ telnet_fsm(unsigned char c, bool *eor)
 		 * follows is TLS.
 		 */
 		net_rawout(follows_msg, sizeof(follows_msg));
-		vctrace(TC_TELNET, "SENT %s %s FOLLOWS %s\n", cmd(SB),
+		vtrace(TC_TELNET, "SENT %s %s FOLLOWS %s\n", cmd(SB),
 			opt(TELOPT_STARTTLS), cmd(SE));
 		need_tls_follows = true;
 	    }
@@ -2032,18 +2023,18 @@ telnet_fsm(unsigned char c, bool *eor)
 	wont:
 	    wont_opt[2] = c;
 	    net_rawout(wont_opt, sizeof(wont_opt));
-	    vctrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(c));
+	    vtrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(c));
 	    break;
 	}
 	telnet_state = TNS_DATA;
 	break;
     case TNS_DONT:	/* telnet PLEASE DON'T DO OPTION command */
-	vtrace("%s\n", opt(c));
+	vtrace(TC_TELNET, "%s\n", opt(c));
 	if (myopts[c]) {
 	    myopts[c] = 0;
 	    wont_opt[2] = c;
 	    net_rawout(wont_opt, sizeof(wont_opt));
-	    vctrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(c));
+	    vtrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(c));
 	    check_in3270();
 	    check_linemode(false);
 	}
@@ -2067,7 +2058,7 @@ telnet_fsm(unsigned char c, bool *eor)
 		size_t tt_len, tb_len;
 		char *tt_out;
 
-		vtrace("%s %s\n", opt(sbbuf[0]), telquals[sbbuf[1]]);
+		vtrace(TC_TELNET, "%s %s\n", opt(sbbuf[0]), telquals[sbbuf[1]]);
 		if (lus != NULL && try_lu == NULL) {
 		    /* None of the LUs worked. */
 		    connect_error("Cannot connect to specified LU");
@@ -2095,7 +2086,7 @@ telnet_fsm(unsigned char c, bool *eor)
 
 		vstatus_lu(connected_lu);
 
-		vctrace(TC_TELNET, "SENT %s %s %s %s%s%s %s\n", cmd(SB), opt(TELOPT_TTYPE),
+		vtrace(TC_TELNET, "SENT %s %s %s %s%s%s %s\n", cmd(SB), opt(TELOPT_TTYPE),
 			telquals[TELQUAL_IS], clean_ascii(termtype),
 			(try_lu != NULL && *try_lu)? "@": "",
 			(try_lu != NULL && *try_lu)? clean_ascii(try_lu): "",
@@ -2123,14 +2114,14 @@ telnet_fsm(unsigned char c, bool *eor)
 		if (!telnet_new_environ(sbbuf + 2, (sbptr - sbbuf - 3),
 			    &reply_buf, &reply_buflen, &trace_in,
 			    &trace_out)) {
-		    vtrace("%s %s [error]\n", opt(sbbuf[0]),
+		    vtrace(TC_TELNET, "%s %s [error]\n", opt(sbbuf[0]),
 			    telquals[sbbuf[1]]);
 		} else {
-		    vtrace("%s\n", trace_in);
+		    vtrace(TC_TELNET, "%s\n", trace_in);
 		    Free(trace_in);
 		    net_rawout(reply_buf, reply_buflen);
 		    Free(reply_buf);
-		    vctrace(TC_TELNET, "SENT %s\n", trace_out);
+		    vtrace(TC_TELNET, "SENT %s\n", trace_out);
 		    Free(trace_out);
 		}
 
@@ -2144,7 +2135,7 @@ telnet_fsm(unsigned char c, bool *eor)
 		if (deferred_will_ttype && myopts[TELOPT_TTYPE]) {
 		    will_opt[2] = TELOPT_TTYPE;
 		    net_rawout(will_opt, sizeof(will_opt));
-		    vctrace(TC_TELNET, "SENT %s %s\n", cmd(WILL), opt(TELOPT_TTYPE));
+		    vtrace(TC_TELNET, "SENT %s %s\n", cmd(WILL), opt(TELOPT_TTYPE));
 		    check_in3270();
 		    check_linemode(false);
 		    deferred_will_ttype = false;
@@ -2209,7 +2200,7 @@ tn3270e_request(void)
     net_hexnvt_out_framed((unsigned char *)tt_out, tb_len, true);
     Free(tt_out);
 
-    vctrace(TC_TELNET, "SENT %s %s DEVICE-TYPE REQUEST %s%s%s %s\n",
+    vtrace(TC_TELNET, "SENT %s %s DEVICE-TYPE REQUEST %s%s%s %s\n",
 	cmd(SB), opt(TELOPT_TN3270E), xtn,
 	(try_lu != NULL && *try_lu)? " CONNECT ": "",
 	(try_lu != NULL && *try_lu)? clean_ascii(try_lu): "",
@@ -2224,12 +2215,12 @@ tn3270e_request(void)
 static void
 backoff_tn3270e(const char *why)
 {
-    vctrace(TC_TN3270, "Aborting TN3270E: %s\n", why);
+    vtrace(TC_TN3270, "Aborting TN3270E: %s\n", why);
 
     /* Tell the host 'no'. */
     wont_opt[2] = TELOPT_TN3270E;
     net_rawout(wont_opt, sizeof(wont_opt));
-    vctrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(TELOPT_TN3270E));
+    vtrace(TC_TELNET, "SENT %s %s\n", cmd(WONT), opt(TELOPT_TN3270E));
 
     /* Restore the LU list; we may need to run it again in TN3270 mode. */
     setup_lus();
@@ -2260,22 +2251,22 @@ tn3270e_negotiate(void)
 	}
     }
 
-    vctrace(TC_TELNET, "TN3270E ");
+    vtrace(TC_TELNET, "TN3270E ");
 
     switch (sbbuf[1]) {
     case TN3270E_OP_SEND:
 	if (sbbuf[2] == TN3270E_OP_DEVICE_TYPE) {
 	    /* Host wants us to send our device type. */
-	    vtrace("SEND DEVICE-TYPE SE\n");
+	    vtrace(TC_TELNET, "SEND DEVICE-TYPE SE\n");
 	    tn3270e_request();
 	} else {
-	    vtrace("SEND ??%u SE\n", sbbuf[2]);
+	    vtrace(TC_TELNET, "SEND ??%u SE\n", sbbuf[2]);
 	}
 	break;
 
     case TN3270E_OP_DEVICE_TYPE:
 	/* Device type negotiation. */
-	vtrace("DEVICE-TYPE ");
+	vtrace(TC_TELNET, "DEVICE-TYPE ");
 	switch (sbbuf[2]) {
 	case TN3270E_OP_IS: {
 	    int tnlen, snlen;
@@ -2315,7 +2306,7 @@ tn3270e_negotiate(void)
 		connected_lu = reported_lu;
 	    }
 
-	    vtrace("IS %s CONNECT %s SE\n", tnlen? connected_type: "",
+	    vtrace(TC_TELNET, "IS %s CONNECT %s SE\n", tnlen? connected_type: "",
 		    snlen? connected_lu: "");
 
 	    if (snlen) {
@@ -2328,7 +2319,7 @@ tn3270e_negotiate(void)
 	    }
 	case TN3270E_OP_REJECT:
 	    /* Device type failure. */
-	    vtrace("REJECT REASON %s SE\n", rsn(sbbuf[4]));
+	    vtrace(TC_TELNET, "REJECT REASON %s SE\n", rsn(sbbuf[4]));
 	    if (sbbuf[4] == TN3270E_REASON_UNSUPPORTED_REQ) {
 		backoff_tn3270e("Host rejected request type");
 		break;
@@ -2347,19 +2338,19 @@ tn3270e_negotiate(void)
 
 	    break;
 	default:
-	    vtrace("??%u SE\n", sbbuf[2]);
+	    vtrace(TC_TELNET, "??%u SE\n", sbbuf[2]);
 	    break;
 	}
 	break;
 
     case TN3270E_OP_FUNCTIONS:
 	/* Functions negotiation. */
-	vtrace("FUNCTIONS ");
+	vtrace(TC_TELNET, "FUNCTIONS ");
 
 	switch (sbbuf[2]) {
 	case TN3270E_OP_REQUEST:
 	    /* Host is telling us what functions they want. */
-	    vtrace("REQUEST %s SE\n",
+	    vtrace(TC_TELNET, "REQUEST %s SE\n",
 		    tn3270e_function_names(sbbuf+3, sblen-3));
 
 	    tn3270e_fdecode(sbbuf+3, sblen-3, &e_rcvd);
@@ -2368,7 +2359,7 @@ tn3270e_negotiate(void)
 		b8_copy(&e_funcs, &e_rcvd);
 		tn3270e_subneg_send(TN3270E_OP_IS, &e_funcs);
 		tn3270e_negotiated = 1;
-		vctrace(TC_TN3270, "TN3270E option negotiation complete.\n");
+		vtrace(TC_TN3270, "TN3270E option negotiation complete.\n");
 		check_in3270();
 	    } else {
 		/*
@@ -2382,7 +2373,7 @@ tn3270e_negotiate(void)
 
 	case TN3270E_OP_IS:
 	    /* They accept our last request, or a subset thereof. */
-	    vtrace("IS %s SE\n", tn3270e_function_names(sbbuf+3, sblen-3));
+	    vtrace(TC_TELNET, "IS %s SE\n", tn3270e_function_names(sbbuf+3, sblen-3));
 	    tn3270e_fdecode(sbbuf+3, sblen-3, &e_rcvd);
 	    if (b8_none_added(&e_funcs, &e_rcvd)) {
 		/* They want what we want, or less.  Done. */
@@ -2396,7 +2387,7 @@ tn3270e_negotiate(void)
 		break;
 	    }
 	    tn3270e_negotiated = 1;
-	    vctrace(TC_TN3270, "TN3270E option negotiation complete.\n");
+	    vtrace(TC_TN3270, "TN3270E option negotiation complete.\n");
 
 	    /*
 	     * If the host does not support BIND_IMAGE, then we
@@ -2412,13 +2403,13 @@ tn3270e_negotiate(void)
 	    break;
 
 	default:
-	    vtrace("??%u SE\n", sbbuf[2]);
+	    vtrace(TC_TELNET, "??%u SE\n", sbbuf[2]);
 	    break;
 	}
 	break;
 
     default:
-	vtrace("??%u SE\n", sbbuf[1]);
+	vtrace(TC_TELNET, "??%u SE\n", sbbuf[1]);
     }
 
     /* Good enough for now. */
@@ -2485,7 +2476,7 @@ tn3270e_subneg_send(unsigned char op, b8_t *funcs)
     net_rawout(proto_buf, proto_len);
 
     /* Complete and send out the trace text. */
-    vctrace(TC_TELNET, "SENT %s %s FUNCTIONS %s %s %s\n",
+    vtrace(TC_TELNET, "SENT %s %s FUNCTIONS %s %s %s\n",
 	    cmd(SB), opt(TELOPT_TN3270E),
 	    (op == TN3270E_OP_REQUEST)? "REQUEST": "IS",
 	    tn3270e_function_names(proto_buf + 5, proto_len - 7),
@@ -2737,7 +2728,7 @@ process_eor(void)
 	enum pds rv;
 	bool bid_success;
 
-	vctrace(TC_TN3270, "RCVD TN3270E(%s%s %s %u)\n",
+	vtrace(TC_TN3270, "RCVD TN3270E(%s%s %s %u)\n",
 		e_dt(h->data_type),
 		e_rq(h->data_type, h->request_flag),
 		e_rsp(h->data_type, h->response_flag),
@@ -2880,11 +2871,11 @@ net_exception(iosrc_t fd _is_unused, ioid_t id _is_unused)
 {
 #if defined(LOCAL_PROCESS) /*[*/
     if (local_process) {
-	vctrace(TC_SOCKET, "RCVD exception\n");
+	vtrace(TC_SOCKET, "RCVD exception\n");
     } else
 #endif /*[*/
     {
-	vctrace(TC_SOCKET, "RCVD urgent data indication\n");
+	vtrace(TC_SOCKET, "RCVD urgent data indication\n");
 	if (!syncing) {
 	    syncing = 1;
 	    x_except_off();
@@ -2918,7 +2909,7 @@ net_cookedout(const char *buf, size_t len)
 	return;
     }
 
-    if (toggled(TRACING)) {
+    if (trace_enabled(TC_DATA)) {
 	size_t i;
 	bool any = false;
 	bool last_cmd = false;
@@ -3013,7 +3004,7 @@ net_rawout(unsigned const char *buf, size_t len)
 		host_disconnect(false);
 		return;
 	    }
-	    vctrace(TC_SOCKET, "RCVD socket error %d (%s)\n", socket_errno(),
+	    vtrace(TC_SOCKET, "RCVD socket error %d (%s)\n", socket_errno(),
 		    socket_strerror(socket_errno()));
 	    if (socket_errno() == SE_EPIPE || socket_errno() == SE_ECONNRESET) {
 		host_disconnect(false);
@@ -3170,10 +3161,10 @@ check_in3270(void)
 
 	/* If we fell out of TN3270E, remove the state. */
 	if (!myopts[TELOPT_TN3270E]) {
-	    vctrace(TC_TN3270, "Aborting TN3270E: negotiated off\n");
+	    vtrace(TC_TN3270, "Aborting TN3270E: negotiated off\n");
 	    tn3270e_init();
 	}
-	vctrace(TC_TN3270, "Now operating in %s mode.\n", state_name[new_cstate]);
+	vtrace(TC_TN3270, "Now operating in %s mode.\n", state_name[new_cstate]);
 	if (FULL_SESSION) {
 	    any_host_data = true;
 	}
@@ -3267,7 +3258,7 @@ check_linemode(bool init)
 	}
 	st_changed(ST_LINE_MODE, linemode);
 	if (!init) {
-	    vctrace(TC_TELNET, "Operating in %s mode.\n",
+	    vtrace(TC_TELNET, "Operating in %s mode.\n",
 		    linemode? "line": "character-at-a-time");
 	}
 	if (IN_NVT) {
@@ -3333,12 +3324,11 @@ opt(unsigned char c)
 void
 trace_netdata(char direction, unsigned const char *buf, size_t len)
 {
-    size_t offset;
-
-    if (!toggled(TRACING)) {
-	    return;
+    if (!trace_enabled(TC_DATA)) {
+	return;
     }
-    for (offset = 0; offset < len; offset++) {
+
+    for (size_t offset = 0; offset < len; offset++) {
 	if (!(offset % LINEDUMP_MAX)) {
 	    ntvtrace("%s%c 0x%-3x ", (offset? "\n": ""), direction,
 		    (unsigned)offset);
@@ -3419,7 +3409,7 @@ net_output(void)
 	h->seq_number[0] = (e_xmit_seq >> 8) & 0xff;
 	h->seq_number[1] = e_xmit_seq & 0xff;
 
-	vctrace(TC_TN3270, "SENT TN3270E(%s NO-RESPONSE %u)\n",
+	vtrace(TC_TN3270, "SENT TN3270E(%s NO-RESPONSE %u)\n",
 		IN_TN3270E? "3270-DATA":
 		((IN_E_NVT)? "NVT-DATA": "SSCP-LU-DATA"),
 		e_xmit_seq);
@@ -3451,7 +3441,7 @@ net_output(void)
     *xoptr++ = EOR;
     net_rawout(xobuf, xoptr - xobuf);
 
-    vctrace(TC_TELNET, "SENT EOR\n");
+    vtrace(TC_TELNET, "SENT EOR\n");
     ns_rsent++;
     stats_poke();
 #undef BSTART
@@ -3480,7 +3470,7 @@ tn3270e_ack(void)
     rsp_buf[rsp_len++] = TN3270E_POS_DEVICE_END;
     rsp_buf[rsp_len++] = IAC;
     rsp_buf[rsp_len++] = EOR;
-    vctrace(TC_TN3270, "SENT TN3270E(RESPONSE POSITIVE-RESPONSE %u) DEVICE-END\n",
+    vtrace(TC_TN3270, "SENT TN3270E(RESPONSE POSITIVE-RESPONSE %u) DEVICE-END\n",
 	    h_in->seq_number[0] << 8 | h_in->seq_number[1]);
     net_rawout(rsp_buf, rsp_len);
 }
@@ -3518,7 +3508,7 @@ tn3270e_nak(enum pds rv)
     }
     rsp_buf[rsp_len++] = IAC;
     rsp_buf[rsp_len++] = EOR;
-    vctrace(TC_TN3270, "SENT TN3270E(RESPONSE NEGATIVE-RESPONSE %u) %s\n",
+    vtrace(TC_TN3270, "SENT TN3270E(RESPONSE NEGATIVE-RESPONSE %u) %s\n",
 	    h_in->seq_number[0] << 8 | h_in->seq_number[1], neg);
     net_rawout(rsp_buf, rsp_len);
 }
@@ -3623,12 +3613,12 @@ net_linemode(void)
 	if (hisopts[TELOPT_ECHO]) {
 	    dont_opt[2] = TELOPT_ECHO;
 	    net_rawout(dont_opt, sizeof(dont_opt));
-	    vctrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(TELOPT_ECHO));
+	    vtrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(TELOPT_ECHO));
 	}
 	if (hisopts[TELOPT_SGA]) {
 	    dont_opt[2] = TELOPT_SGA;
 	    net_rawout(dont_opt, sizeof(dont_opt));
-	    vctrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(TELOPT_SGA));
+	    vtrace(TC_TELNET, "SENT %s %s\n", cmd(DONT), opt(TELOPT_SGA));
 	}
     } else {
 	hisopts[TELOPT_ECHO] = 0;
@@ -3647,12 +3637,12 @@ net_charmode(void)
 	if (!hisopts[TELOPT_ECHO]) {
 	    do_opt[2] = TELOPT_ECHO;
 	    net_rawout(do_opt, sizeof(do_opt));
-	    vctrace(TC_TELNET, "SENT %s %s\n", cmd(DO), opt(TELOPT_ECHO));
+	    vtrace(TC_TELNET, "SENT %s %s\n", cmd(DO), opt(TELOPT_ECHO));
 	}
 	if (!hisopts[TELOPT_SGA]) {
 	    do_opt[2] = TELOPT_SGA;
 	    net_rawout(do_opt, sizeof(do_opt));
-	    vctrace(TC_TELNET, "SENT %s %s\n", cmd(DO), opt(TELOPT_SGA));
+	    vtrace(TC_TELNET, "SENT %s %s\n", cmd(DO), opt(TELOPT_SGA));
 	}
     } else {
 	hisopts[TELOPT_ECHO] = 1;
@@ -3674,7 +3664,7 @@ net_break(char c)
 
 	/* I don't know if we should first send TELNET synch ? */
 	net_rawout(buf, sizeof(buf));
-	vctrace(TC_TELNET, "SENT BREAK\n");
+	vtrace(TC_TELNET, "SENT BREAK\n");
     } else if (c != '\0') {
 	net_rawout((unsigned char *)&c, 1);
     }
@@ -3693,7 +3683,7 @@ net_interrupt(char c)
 
 	/* I don't know if we should first send TELNET synch ? */
 	net_rawout(buf, sizeof(buf));
-	vctrace(TC_TELNET, "SENT IP\n");
+	vtrace(TC_TELNET, "SENT IP\n");
     } else if (c != '\0') {
 	net_rawout((unsigned char *)&c, 1);
     }
@@ -3717,7 +3707,7 @@ net_abort(void)
 	case E_SSCP:
 	case E_3270:
 	    net_rawout(buf, sizeof(buf));
-	    vctrace(TC_TELNET, "SENT AO\n");
+	    vtrace(TC_TELNET, "SENT AO\n");
 	    break;
 	}
     }
@@ -3885,7 +3875,7 @@ non_blocking(void)
 #if !defined(BLOCKING_CONNECT_ONLY) /*[*/
     const char *errmsg;
 
-    vctrace(TC_SOCKET, "Making host socket non-blocking\n");
+    vtrace(TC_SOCKET, "Making host socket non-blocking\n");
     if (sock == INVALID_SOCKET) {
 	return 0;
     }
@@ -3913,7 +3903,7 @@ net_starttls_continue(void)
 	return;
     }
     if (ret == SIG_WANTMORE) {
-	vctrace(TC_TLS, "Need more TLS data\n");
+	vtrace(TC_TLS, "Need more TLS data\n");
 	if (starttls_pending == NOT_CONNECTED) {
 	    starttls_pending = cstate;
 	    change_cstate(TLS_PENDING, "net_starttls_continue");
@@ -3926,7 +3916,7 @@ net_starttls_continue(void)
     /* Success. */
     session = indent_s(sio_session_info(sio));
     cert = indent_s(sio_server_cert_info(sio));
-    vctrace(TC_TLS, "TLS negotiated connection complete. "
+    vtrace(TC_TLS, "TLS negotiated connection complete. "
 	    "Connection is now secure.\n"
 	    "Provider: %s\n"
 	    "Session:\n%s\nServer certificate:\n%s\n",
@@ -3957,7 +3947,7 @@ net_starttls_continue(void)
 
     if (data) {
 	/* Got extra data with the negotiation. */
-	vctrace(TC_SOCKET, "Reading extra data after negotiation\n");
+	vtrace(TC_SOCKET, "Reading extra data after negotiation\n");
 	net_input(INVALID_IOSRC, NULL_IOID);
     }
 }
@@ -3972,14 +3962,14 @@ continue_tls(unsigned char *sbbuf, int len)
     /* Make sure the option is FOLLOWS. */
     if (len < 2 || sbbuf[1] != TLS_FOLLOWS) {
 	/* Trace the junk. */
-	vtrace("%s ? %s\n", opt(TELOPT_STARTTLS), cmd(SE));
+	vtrace(TC_TELNET, "%s ? %s\n", opt(TELOPT_STARTTLS), cmd(SE));
 	connect_error("TLS negotiation failure");
 	host_disconnect(true);
 	return;
     }
 
     /* Trace what we got. */
-    vtrace("%s FOLLOWS %s\n", opt(TELOPT_STARTTLS), cmd(SE));
+    vtrace(TC_TELNET, "%s FOLLOWS %s\n", opt(TELOPT_STARTTLS), cmd(SE));
 
     /* Negotiate. */
     net_starttls_continue();
@@ -4225,7 +4215,7 @@ net_size_change(bool ignored _is_unused)
 	w.ws_row = maxROWS;
 	w.ws_col = maxCOLS;
 	if (ioctl(sock, TIOCSWINSZ, &w) < 0) {
-	    vctrace(TC_SOCKET, "TIOCSWINSZ failed: %s", strerror(errno));
+	    vtrace(TC_SOCKET, "TIOCSWINSZ failed: %s", strerror(errno));
 	}
     }
 }

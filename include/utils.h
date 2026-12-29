@@ -78,10 +78,10 @@ void RemoveOutput(ioid_t);
 void RemoveExcept(ioid_t);
 ioid_t AddTimeOut(unsigned long msec, tofn_t);
 void RemoveTimeOut(ioid_t id);
-ioid_t AddDefer(tofn_t fn);
-bool RemoveDefer(ioid_t id);
-bool run_deferred(void);
-bool any_deferred(void);
+ioid_t AddWork(tofn_t fn);
+void RemoveWork(ioid_t id);
+bool run_work(void);
+bool any_work(void);
 
 ks_t string_to_key(char *s);
 char *key_to_string(ks_t k);

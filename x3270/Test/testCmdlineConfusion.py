@@ -76,5 +76,24 @@ class TestX3270CmdlineConfusion(cti):
             with self.subTest(option=option, crashes=crashes, message=message):
                 self.x3270_simple_confusion(option, crashes, message)
 
+    # Test to ensure that when there appear to be two free arguments at the end of the
+    # command line, but last one (which we think is a port) has a ':' in it, we dump
+    # a simple error message, instead of a weird thing about multiple colons in the
+    # hostname.
+    def test_x3270_confuse_last_two(self):
+        # Start a virtual frame buffer.
+        with vfb.Xvfb(self) as v:
+            # Start x3270.
+            x3270 = Popen(vgwrap(['x3270', 'xxx', 'abc:123']), stderr=PIPE, env=v.Env)
+            self.children.append(x3270)
+
+            # Wait for the process to exit.
+            self.vgwait(x3270, expected_status=1)
+
+        # Check stderr.
+        err = x3270.stderr.read().decode()
+        x3270.stderr.close()
+        self.assertIn('Usage:', err)
+
 if __name__ == '__main__':
     unittest.main()
