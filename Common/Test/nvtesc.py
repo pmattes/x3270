@@ -25,7 +25,7 @@
 # OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
-# Trivial utilty to accept a connection from x3270 and play a particular escape sequence to it.
+# Trivial utility to accept a connection from x3270 and play a particular escape sequence to it.
 
 import select
 import socket

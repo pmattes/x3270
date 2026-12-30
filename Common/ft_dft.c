@@ -673,7 +673,7 @@ static void
 dft_close_request(void)
 {
     /*
-     * Recieved a close request from the system.
+     * Received a close request from the system.
      * Return a close acknowledgement.
      */
     trace_ds(" Close\n");
