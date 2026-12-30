@@ -108,12 +108,12 @@ wlb = $(subst $(1),,$(2:lib%=lib/w%))
 wx = $(subst $(1),,w$(2))
 
 # Individual targets.
-lib: lib3270 lib3270i lib32xx lib3270stubs libexpat
-lib3270 lib3270i lib32xx lib3270stubs:
+lib: lib3270 lib32xx lib3270stubs libexpat
+lib3270 lib32xx lib3270stubs:
 	$(MAKE) -C $(call wlb,,$@)
 libexpat:
 	$(MAKE) -C lib/libexpat
-wc3270: lib3270 lib3270i lib32xx
+wc3270: lib3270 lib32xx
 	$(MAKE) -C wc3270
 s3270 b3270 playback: lib3270 lib32xx
 	$(MAKE) -C w$@
@@ -126,8 +126,8 @@ x3270if:
 clean: @T_CLEAN@
 windows-clean: clean
 
-lib-clean: lib3270-clean lib3270i-clean lib32xx-clean lib3270stubs-clean lib-test-clean libexpat-clean
-lib3270-clean lib3270i-clean lib32xx-clean lib3270stubs-clean:
+lib-clean: lib3270-clean lib32xx-clean lib3270stubs-clean lib-test-clean libexpat-clean
+lib3270-clean lib32xx-clean lib3270stubs-clean:
 	$(MAKE) -C $(call wlb,-clean,$@) clean
 libexpat-clean:
 	$(MAKE) -C lib/libexpat clean
@@ -146,8 +146,8 @@ clobber:
 parts-clobber: @T_CLOBBER@
 windows-clobber: parts-clobber
 
-lib-clobber: lib3270-clobber lib3270i-clobber lib32xx-clobber lib3270stubs-clobber lib-test-clobber libexpat-clobber
-lib3270-clobber lib3270i-clobber lib32xx-clobber lib3270stubs-clobber:
+lib-clobber: lib3270-clobber lib32xx-clobber lib3270stubs-clobber lib-test-clobber libexpat-clobber
+lib3270-clobber lib32xx-clobber lib3270stubs-clobber:
 	$(MAKE) -C $(call wlb,-clobber,$@) clobber
 libexpat-clobber:
 	$(MAKE) -C lib/libexpat clobber
@@ -165,8 +165,8 @@ distclean: clobber parts-distclean lib-distclean self-distclean
 parts-distclean: @T_DISTCLEAN@
 windows-distclean: parts-distclean
 
-lib-distclean: lib3270-distclean lib3270i-distclean lib32xx-distclean lib3270stubs-distclean libexpat-distclean
-lib3270-distclean lib3270i-distclean lib32xx-distclean lib3270stubs-distclean:
+lib-distclean: lib3270-distclean lib32xx-distclean lib3270stubs-distclean libexpat-distclean
+lib3270-distclean lib32xx-distclean lib3270stubs-distclean:
 	$(MAKE) -C $(call wlb,-distclean,$@) distclean
 libexpat-distclean:
 	$(MAKE) -C lib/libexpat distclean

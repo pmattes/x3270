@@ -3368,6 +3368,8 @@ static ucs4_t oia_compose_char = 0;
 static enum keytype oia_compose_keytype = KT_STD;
 #define LUCNT	8
 static char oia_lu[LUCNT+1];
+static char oia_selection[LUCNT+1];
+static bool selection_active;
 static char oia_timing[6]; /* :ss.s*/
 static char oia_screentrace = ' ';
 static char oia_script = ' ';
@@ -3541,6 +3543,25 @@ status_lu(const char *lu)
 	oia_lu[LUCNT] = '\0';
     } else {
 	memset(oia_lu, '\0', sizeof(oia_lu));
+    }
+
+}
+
+/**
+ * Set or clear the selection size indicator.
+ *
+ * @param[in] selection	Selection size, or NULL to display the LU name
+ */
+void
+status_selection(const char *selection)
+{
+    if (selection == NULL) {
+	memset(oia_selection, '\0', sizeof(oia_selection));
+	selection_active = false;
+    } else {
+	strncpy(oia_selection, selection, LUCNT);
+	oia_selection[LUCNT] = '\0';
+	selection_active = true;
     }
 }
 
@@ -3838,7 +3859,12 @@ draw_oia(void)
     addch(oia_screentrace);
     addch(oia_script);
 
-    mvprintw(status_row, rmargin-25, "%s", oia_lu);
+    if (selection_active && mode3279) {
+	attrset(get_color_pair(HOST_COLOR_NEUTRAL_WHITE, HOST_COLOR_NEUTRAL_BLACK));
+    }
+    mvprintw(status_row, rmargin-25, "%s",
+	    selection_active? oia_selection: oia_lu);
+    attrset(oia_attr);
 
     mvprintw(status_row, rmargin-14, "%s", oia_timing);
 

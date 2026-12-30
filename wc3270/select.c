@@ -48,10 +48,12 @@
 #include "nvt.h"
 #include "popups.h"
 #include "screen.h"
+#include "status.h"
 #include "toggles.h"
 #include "toupper.h"
 #include "trace.h"
 #include "unicodec.h"
+#include "utf8.h"
 #include "utils.h"
 #include "winvers.h"
 #include "wselectc.h"
@@ -96,6 +98,185 @@ static int select_end_col;
 /* True if the mouse moved while the button was down. */
 static bool moved;
 
+static bool osc_valid;
+
+/**
+ * Reset the state used to translate screen cells for selection counting.
+ */
+static void
+osc_start(void)
+{
+    osc_valid = false;
+}
+
+/**
+ * Translate a screen cell to its exported representation.
+ *
+ * @param[in] baddr	Buffer address
+ * @param[out] r	UTF-8 bytes
+ * @param[out] rlen	Number of bytes returned
+ */
+static void
+onscreen_char(int baddr, unsigned char *r, int *rlen)
+{
+    static int osc_baddr;
+    static unsigned char fa;
+    ucs4_t uc;
+    int baddr2;
+
+    *rlen = 1;
+    if (osc_valid && baddr < osc_baddr) {
+	osc_valid = false;
+    }
+    if (osc_valid) {
+	get_bounded_field_attribute(baddr, osc_baddr, &fa);
+	osc_baddr = baddr;
+    } else {
+	fa = get_field_attribute(baddr);
+	osc_baddr = baddr;
+	osc_valid = true;
+    }
+    if (FA_IS_ZERO(fa)) {
+	*r = ' ';
+	return;
+    }
+    switch (ctlr_dbcs_state(baddr)) {
+    case DBCS_LEFT:
+    case DBCS_LEFT_WRAP:
+	if (ea_buf[baddr].ucs4) {
+	    *rlen = unicode_to_utf8(ea_buf[baddr].ucs4, (char *)r);
+	} else {
+	    baddr2 = baddr;
+	    INC_BA(baddr2);
+	    uc = ebcdic_to_unicode((ea_buf[baddr].ec << 8) |
+		    ea_buf[baddr2].ec, CS_BASE, EUO_NONE);
+	    *rlen = unicode_to_utf8(uc, (char *)r);
+	}
+	return;
+    case DBCS_RIGHT:
+    case DBCS_RIGHT_WRAP:
+    case DBCS_SI:
+	*rlen = 0;
+	return;
+    default:
+	break;
+    }
+    if (ea_buf[baddr].ucs4) {
+	*rlen = unicode_to_utf8(ea_buf[baddr].ucs4, (char *)r);
+    } else if (ea_buf[baddr].ec == EBC_so) {
+	*rlen = 0;
+    } else if (ea_buf[baddr].ec == EBC_null) {
+	*r = 0;
+    } else {
+	switch (ea_buf[baddr].cs) {
+	case CS_GE:
+	    uc = apl_to_unicode(ea_buf[baddr].ec, EUO_NONE);
+	    break;
+	case CS_LINEDRAW:
+	    uc = linedraw_to_unicode(ea_buf[baddr].ucs4, false);
+	    break;
+	default:
+	    uc = ebcdic_to_unicode(ea_buf[baddr].ec, ea_buf[baddr].cs, EUO_NONE);
+	    break;
+	}
+	*rlen = unicode_to_utf8(uc, (char *)r);
+	if (*rlen < 0) {
+	    *rlen = 0;
+	}
+    }
+}
+
+/**
+ * Update the OIA selection-size indicator.
+ *
+ * @param[in] start	First selected buffer address
+ * @param[in] end	Last selected buffer address
+ */
+static void
+update_selection_indicator(int start, int end)
+{
+    char buf[9];
+    int n;
+
+    if (!ever_3270) {
+	int count = 0;
+	unsigned char osc[16];
+	int len;
+	int nulls = 0;
+	bool have_selected = false;
+	bool last_wrap = false;
+	bool all_blank = true;
+
+	osc_start();
+	for (int i = 0; i < ROWS * COLS; i++) {
+	    if (screen_selected(i)) {
+		bool emitted = false;
+
+		if (i && !(i % COLS) && have_selected && !last_wrap) {
+		    nulls = 0;
+		    count++;
+		}
+		onscreen_char(i, osc, &len);
+		for (int j = 0; j < len; j++) {
+		    if (osc[j]) {
+			emitted = true;
+		    } else {
+			nulls++;
+		    }
+		}
+		if (emitted) {
+		    count += nulls + 1;
+		    nulls = 0;
+		}
+		have_selected = true;
+		last_wrap = (ea_buf[i].gr & GR_WRAP) != 0;
+	    }
+	}
+	if ((end % COLS) != (COLS - 1)) {
+	    for (int i = end; i < end + (COLS - (end % COLS)); i++) {
+		onscreen_char(i, osc, &len);
+		for (int j = 0; j < len; j++) {
+		    if (osc[j]) {
+			all_blank = false;
+			break;
+		    }
+		}
+	    }
+	    if (all_blank) {
+		count++;
+	    }
+	}
+	n = snprintf(buf, sizeof(buf), "%d", count);
+    } else {
+	int max_cols = 0;
+	int rows = 0;
+	int start_row = start / COLS;
+	int end_row = end / COLS;
+
+	for (int row = start_row; row <= end_row; row++) {
+	    int first_col = -1;
+	    int last_col = -1;
+
+	    for (int col = 0; col < COLS; col++) {
+		if (screen_selected(row * COLS + col)) {
+		    if (first_col < 0) {
+			first_col = col;
+		    }
+		    last_col = col;
+		}
+	    }
+	    if (first_col >= 0) {
+		rows++;
+		if (last_col - first_col + 1 > max_cols) {
+		    max_cols = last_col - first_col + 1;
+		}
+	    }
+	}
+	n = snprintf(buf, sizeof(buf), "%dx%d", rows, max_cols);
+    }
+    status_selection(n < 0? NULL: buf);
+}
+
 /*
  * Initialize the selection logic, given the maximum screen dimensions.
  */
@@ -124,6 +305,7 @@ unselect(int baddr, int len)
     word_selected = false;
     memset(s_pending, 0, ROWS * COLS);
     screen_changed = true;
+    status_selection(NULL);
     st_changed(ST_SELECTING, false);
 }
 
@@ -175,6 +357,10 @@ reselect(bool generate_event)
     }
 
     screen_changed = true;
+    if (generate_event) {
+	update_selection_indicator(select_start_row * COLS + select_start_col,
+		select_end_row * COLS + select_end_col);
+    }
     if (generate_event && any) {
 	st_changed(ST_SELECTING, true);
     }
@@ -450,6 +636,7 @@ select_event(unsigned row, unsigned col, select_event_t event, bool shift)
 
 		/* If there was a previous selection, turn it off. */
 		st_changed(ST_SELECTING, false);
+		status_selection(NULL);
 	    }
 	    rubber_banding = true;
 	    select_started = true;
@@ -508,6 +695,7 @@ select_event(unsigned row, unsigned col, select_event_t event, bool shift)
 		 */
 		s_pending[(row * COLS) + col] = 0;
 		screen_changed = true;
+		status_selection(NULL);
 		if (ever_3270) {
 		    vtrace(TC_UI, "  Cursor move\n");
 		    click_cursor_addr = cursor_addr;

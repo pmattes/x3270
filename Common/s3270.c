@@ -91,6 +91,7 @@
 #include "utils.h"
 #include "vstatus.h"
 #include "xio.h"
+#include "xscroll.h"
 
 #if defined(_WIN32) /*[*/
 # include "show_dirs.h"
@@ -247,6 +248,7 @@ main(int argc, char *argv[])
     print_screen_register();
     save_restore_register();
     s3270_register();
+    scroll_register();
     toggles_register();
     trace_register();
     screentrace_register();

@@ -93,10 +93,10 @@ tcl3270-pkg: s3270
 	@exit 1
 
 # Individual targets.
-lib: lib3270 lib3270i lib32xx lib3270stubs
-lib3270 lib3270i lib32xx lib3270stubs:
+lib: lib3270 lib32xx lib3270stubs
+lib3270 lib32xx lib3270stubs:
 	$(MAKE) -C lib/$(@:lib%=%)
-c3270 x3270: lib3270 lib3270i lib32xx
+c3270 x3270: lib3270 lib32xx
 	$(MAKE) -C $@
 s3270 b3270 tcl3270 playback: lib3270 lib32xx
 	$(MAKE) -C $@
@@ -135,8 +135,8 @@ ulb = $(subst $(1),,$(2:lib%=lib/%))
 clean: @T_CLEAN@
 unix-clean: clean
 
-lib-clean: lib3270-clean lib3270i-clean lib32xx-clean lib3270stubs-clean
-lib3270-clean lib3270i-clean lib32xx-clean lib3270stubs-clean:
+lib-clean: lib3270-clean lib32xx-clean lib3270stubs-clean
+lib3270-clean lib32xx-clean lib3270stubs-clean:
 	$(MAKE) -C $(call ulb,-clean,$@) clean
 
 x3270-clean c3270-clean s3270-clean b3270-clean tcl3270-clean tcl3270-pkg-clean pr3287-clean x3270if-clean playback-clean mitm-clean ibm_hosts-clean:
@@ -147,8 +147,8 @@ clobber:
 parts-clobber: @T_CLOBBER@
 unix-clobber: parts-clobber
 
-lib-clobber: lib3270-clobber lib3270i-clobber lib32xx-clobber lib3270stubs-clobber
-lib3270-clobber lib3270i-clobber lib32xx-clobber lib3270stubs-clobber:
+lib-clobber: lib3270-clobber lib32xx-clobber lib3270stubs-clobber
+lib3270-clobber lib32xx-clobber lib3270stubs-clobber:
 	$(MAKE) -C $(call ulb,-clobber,$@) clobber
 
 x3270-clobber c3270-clobber s3270-clobber b3270-clobber tcl3270-clobber tcl3270-pkg-clobber pr3287-clobber x3270if-clobber playback-clobber mitm-clobber ibm_hosts-clobber:
@@ -158,10 +158,10 @@ distclean: clobber parts-distclean lib-distclean self-distclean
 parts-distclean: @T_DISTCLEAN@
 unix-distclean: parts-distclean
 
-lib-distclean: lib-cleanup lib-clobber lib3270-distclean lib3270i-distclean lib32xx-distclean lib3270stubs-distclean
+lib-distclean: lib-cleanup lib-clobber lib3270-distclean lib32xx-distclean lib3270stubs-distclean
 lib-cleanup:
 	$(MAKE) -C lib -f Makefile.unix-distclean unix-distclean
-lib3270-distclean lib3270i-distclean lib32xx-distclean lib3270stubs-distclean:
+lib3270-distclean lib32xx-distclean lib3270stubs-distclean:
 	$(MAKE) -C $(call ulb,-distclean,$@) distclean
 
 x3270-distclean c3270-distclean s3270-distclean b3270-distclean tcl3270-distclean tcl3270-pkg-distclean pr3287-distclean x3270if-distclean playback-distclean mitm-distclean ibm_hosts-distclean:
