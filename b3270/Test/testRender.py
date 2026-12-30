@@ -37,6 +37,55 @@ from Common.Test.playback import playback
 
 class TestB3270Render(cti):
 
+    # b3270 fullwidth DBCS punctuation test
+    def test_b3270_fullwidth_punctuation(self):
+
+        expected_text = "十年生死两茫茫，不思量，自难忘。千里孤坟，无处话凄凉。"
+        playback_port, ts = unused_port()
+        with playback(self, 'b3270/Test/poem.trc', port=playback_port) as p:
+            ts.close()
+
+            # Start b3270.
+            b3270 = Popen(vgwrap(['b3270', '-json', '-utf8',
+                '-codepage', 'simplified-chinese']), stdin=PIPE, stdout=PIPE)
+            self.children.append(b3270)
+
+            # Throw away b3270's initialization output.
+            pq = pipeq.pipeq(self, b3270.stdout)
+            pq.get(2, 'b3270 did not start')
+
+            # Tell b3270 to connect.
+            b3270.stdin.write(f'"open 127.0.0.1:{playback_port}"\n'.encode('utf8'))
+            b3270.stdin.flush()
+
+            # Wait for b3270 to connect and send the trace input.
+            p.wait_accept()
+            p.send_lines(3)
+
+            # Check all screen updates through the end-of-input indication.
+            text = ''
+            while True:
+                output = json.loads(pq.get(5, 'b3270 did not produce output').decode('utf8'))
+                if 'screen' in output:
+                    for row in output['screen'].get('rows', []):
+                        for change in row['changes']:
+                            if 'text' in change:
+                                self.assertEqual('wide', change.get('gr'))
+                                text += change['text']
+                if 'stats' in output:
+                    break
+
+            self.assertIn('，', text)
+            self.assertIn(expected_text, text)
+
+        # Clean up.
+        b3270.stdin.write(b'"quit"\n')
+        b3270.stdin.flush()
+        b3270.stdin.close()
+        self.vgwait(b3270)
+        pq.close()
+        b3270.stdout.close()
+
     # b3270 invisible underscore test
     def test_b3270_invisible_underscore(self):
 
