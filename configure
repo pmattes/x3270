@@ -2512,7 +2512,7 @@ for i in x3270 c3270 s3270 b3270 tcl3270 tcl3270-pkg pr3287 x3270if playback mit
 	if test $i = x3270; then
 	    T_CLEAN="$T_CLEAN $i-test-clean"
 	    T_CLOBBER="$T_CLOBBER $i-test-clobber"
-	    T_DISTCLEAN="$T_DISTCLEAN $i-test-distclean"
+	    T_DISTCLEAN="$T_DISTCLEAN $i-module-test-distclean"
 	fi
 	if test $MODE = unix; then
 	    case $i in

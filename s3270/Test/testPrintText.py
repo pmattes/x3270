@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Copyright (c) 2021-2025 Paul Mattes.
+# Copyright (c) 2021-2026 Paul Mattes.
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -89,6 +89,57 @@ class TestS3270PrintText(cti):
         self.s3270_PrintText('rtf')
     def test_s3270_txt(self):
         self.s3270_PrintText('txt')
+
+    # s3270 PrintText(string,oia) and scroll test
+    def test_s3270_printtext_oia_scroll(self):
+
+        # Start 'playback' to emulate the host.
+        pport, socket = unused_port()
+        with playback(self, 's3270/Test/ibmlink_help.trc', port=pport) as p:
+            socket.close()
+
+            # Start s3270.
+            hport, socket = unused_port()
+            env = os.environ.copy()
+            env['OIANOSCRIPT'] = '1'
+            s3270 = Popen(vgwrap(['s3270', '-httpd', str(hport), '-utenv',
+                f'127.0.0.1:{pport}']), stdin=DEVNULL, stdout=DEVNULL, env=env)
+            self.children.append(s3270)
+            socket.close()
+            self.check_listen(hport)
+
+            # Paint more than one screen.
+            p.send_records(6)
+
+            # Save the current screen and verify that it is not scrolled.
+            r = self.get(f'http://127.0.0.1:{hport}/3270/rest/json/PrintText(string,oia)')
+            self.assertTrue(r.ok, 'Expected PrintText()) to succeed')
+            initial = r.json()['result']
+            self.assertNotIn('X Scrolled', initial[-1])
+
+            # Scroll back one screen.
+            r = self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Scroll(backward)')
+            self.assertTrue(r.ok, 'Expected Scroll(backward) to succeed')
+            r = self.get(f'http://127.0.0.1:{hport}/3270/rest/json/PrintText(string,oia)')
+            self.assertTrue(r.ok, 'Expected PrintText()) to succeed')
+            backward = r.json()['result']
+            self.assertIn('X Scrolled', backward[-1])
+            self.assertNotEqual(initial[:-1], backward[:-1])
+            self.assertNotEqual(initial[0], backward[0])
+
+            # Scroll forward to the original screen.
+            r = self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Scroll(forward)')
+            self.assertTrue(r.ok, 'Expected Scroll(forward) to succeed')
+            r = self.get(f'http://127.0.0.1:{hport}/3270/rest/json/PrintText(string,oia)')
+            self.assertTrue(r.ok, 'Expected PrintText()) to succeed')
+            forward = r.json()['result']
+            self.assertNotIn('X Scrolled', forward[-1])
+            self.assertEqual(initial[:-1], forward[:-1])
+            self.assertEqual(initial[0], forward[0])
+
+        # Wait for s3270 to exit.
+        r = self.get(f'http://127.0.0.1:{hport}/3270/rest/json/Quit()')
+        self.vgwait(s3270)
 
     # s3270 prtodir test
     @unittest.skipIf(sys.platform.startswith('win'), "Windows does not support PTYs")

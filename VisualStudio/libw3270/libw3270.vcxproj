@@ -182,6 +182,7 @@
     <ClCompile Include="..\..\Common\rpq.c" />
     <ClCompile Include="..\..\Common\sched.c" />
     <ClCompile Include="..\..\Common\screentrace.c" />
+    <ClCompile Include="..\..\Common\scroll.c" />
     <ClCompile Include="..\..\Common\sf.c" />
     <ClCompile Include="..\..\Common\task.c" />
     <ClCompile Include="..\..\Common\timeouts.c" />

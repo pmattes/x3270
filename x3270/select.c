@@ -75,6 +75,7 @@
 #include "popups.h"
 #include "screen.h"
 #include "selectc.h"
+#include "status.h"
 #include "tables.h"
 #include "trace.h"
 #include "unicodec.h"
@@ -111,6 +112,8 @@ static int      num_clicks = 0;
 static int	last_move_baddr = 0;
 static bool	click_unselected = false;
 static bool grab_sel(int start, int end, bool really, Time t, bool as_url);
+static void osc_start(void);
+static void onscreen_char(int baddr, unsigned char *r, int *rlen);
 #define NS		5
 static Atom     want_sel[NS];
 static struct {		/* owned selections */
@@ -171,6 +174,100 @@ static bool	any_selected = false;
 #define YOFFSET(y)	((y) - ROW_TO_Y(Y_TO_ROW(y) - 1))
 #define TOP_HALF(y)	(YOFFSET(y) <= (*char_height) / 2)
 #define BOTTOM_HALF(y)	(YOFFSET(y) >= (*char_height) / 2)
+
+/**
+ * Update the OIA selection-size indicator.
+ *
+ * @param[in] start	First selected buffer address
+ * @param[in] end	Last selected buffer address
+ */
+static void
+update_selection_indicator(int start, int end)
+{
+    char buf[9];
+    int i;
+    int n;
+
+    if (!ever_3270 && !toggled(RECTANGLE_SELECT)) {
+	int count = 0;
+	unsigned char osc[16];
+	int len;
+	int nulls = 0;
+	bool have_selected = false;
+	bool last_wrap = false;
+	bool all_blank = true;
+
+	osc_start();
+	for (i = 0; i < ROWS * COLS; i++) {
+	    if (screen_selected(i)) {
+		bool emitted = false;
+
+		if (i && !(i % COLS) && have_selected && !last_wrap) {
+		    nulls = 0;
+		    count++;
+		}
+		onscreen_char(i, osc, &len);
+		for (int j = 0; j < len; j++) {
+		    if (osc[j]) {
+			emitted = true;
+		    } else {
+			nulls++;
+		    }
+		}
+		if (emitted) {
+		    count += nulls + 1;
+		    nulls = 0;
+		}
+		have_selected = true;
+		last_wrap = (ea_buf[i].gr & GR_WRAP) != 0;
+	    }
+	}
+	if ((end % COLS) != (COLS - 1)) {
+	    for (i = end; i < end + (COLS - (end % COLS)); i++) {
+		onscreen_char(i, osc, &len);
+		for (int j = 0; j < len; j++) {
+		    if (osc[j]) {
+			all_blank = false;
+			break;
+		    }
+		}
+	    }
+	    if (all_blank) {
+		count++;
+	    }
+	}
+	n = snprintf(buf, sizeof(buf), "%d", count);
+    } else {
+	int max_cols = 0;
+	int rows = 0;
+	int start_row = start / COLS;
+	int end_row = end / COLS;
+
+	for (int row = start_row; row <= end_row; row++) {
+	    int first_col = -1;
+	    int last_col = -1;
+
+	    for (int col = 0; col < COLS; col++) {
+		if (screen_selected(row * COLS + col)) {
+		    if (first_col < 0) {
+			first_col = col;
+		    }
+		    last_col = col;
+		}
+	    }
+	    if (first_col >= 0) {
+		rows++;
+		max_cols = Max(max_cols, last_col - first_col + 1);
+	    }
+	}
+	n = snprintf(buf, sizeof(buf), "%dx%d", rows, max_cols);
+    }
+    if (n < 0) {
+	status_selection(NULL);
+    } else {
+	status_selection(buf);
+    }
+}
 
 /* Default character class. */
 static int char_class[256] = {
@@ -1821,6 +1918,7 @@ grab_sel(int start, int end, bool really, Time t, bool as_url)
 
     any_selected = true;
     ctlr_changed(0, ROWS*COLS);
+    update_selection_indicator(start, end);
 
     if (really) {
 	own_sels(t, true);
@@ -1881,6 +1979,7 @@ unselect(int baddr _is_unused, int len _is_unused)
 	ctlr_changed(0, ROWS*COLS);
 	any_selected = false;
     }
+    status_selection(NULL);
 }
 
 /* Selection insertion. */

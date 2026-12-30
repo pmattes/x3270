@@ -6,7 +6,7 @@ LIB3270_OBJECTS = Malloc.o XtGlue.o actions.o b8.o child.o childscript.o \
 	json.o json_run.o kybd.o linemode.o llist.o login_macro.o model.o \
 	nvt.o oq.o output.o peerscript.o percent_decode.o print_screen.o \
 	query.o readres.o resolver_pipe.o resources.o rpq.o run_action.o \
-	s3common.o save_restore.o sched.o screentrace.o sf.o sio_glue.o \
-	source.o stdinscript.o stringscript.o task.o telnet.o \
+	s3common.o save_restore.o sched.o screentrace.o scroll.o sf.o \
+	sio_glue.o source.o stdinscript.o stringscript.o task.o telnet.o \
 	telnet_new_environ.o telnet_sio.o timeouts.o toggles.o trace.o uri.o \
 	util.o vstatus.o work.o xio.o

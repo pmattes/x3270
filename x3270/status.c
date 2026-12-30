@@ -120,7 +120,9 @@ static int colors3279[SSZ] =  {
  *   M-29	Insert mode indication (Special symbol/"I" or blank)
  *   M-28	Printer indication ("P" or blank)
  *   M-27	Script indication ("s" or blank)
- *   M-26..M-16	empty
+ *   M-26	empty
+ *   M-25..M-17	LU name
+ *   M-16	empty
  *   M-15..M-9	command timing (Clock symbol and m:ss, or blank)
  *   M-7..M	cursor position (rrr/ccc or blank)
  */
@@ -222,6 +224,8 @@ static enum msg {
     N_MSGS
 } oia_msg = DISCONNECTED, scroll_saved_msg, disabled_saved_msg = BLANK;
 static char oia_lu[LUCNT+1];
+static char oia_selection[LUCNT+1];
+static bool selection_active = false;
 static bool msg_is_saved = false;
 static int n_scrolled = 0;
 static void (*msg_proc[N_MSGS])(void) = {
@@ -510,7 +514,7 @@ status_reinit(unsigned cmask)
     do_typeahead(oia_typeahead);
     do_screentrace(oia_screentrace);
     do_compose(oia_compose, oia_compose_char, oia_compose_keytype);
-    do_lu(oia_lu);
+    do_lu(selection_active ? oia_selection : oia_lu);
     do_cursor(oia_cursor);
     do_timing(oia_timing);
 }
@@ -1058,6 +1062,12 @@ status_render(int region)
     int i0 = -1;
     XTextItem16 text1;
 
+#define STATUS_COLOR(offset) \
+	((region == MISC_REGION && selection_active && \
+	  (sl->start + (offset)) >= LU && \
+	  (sl->start + (offset)) < LU + LUCNT && mode3279) ? \
+	    HOST_COLOR_NEUTRAL_WHITE : sl->color)
+
     /* The status region may change colors; don't be so clever */
     if (region == WAIT_REGION) {
 	XFillRectangle(display, *screen_window,
@@ -1072,7 +1082,8 @@ status_render(int region)
 		COL_TO_X(sl->start), status_y, &text1, 1);
     } else {
 	for (i = 0; i < sl->len; i++) {
-	    if (*funky_font || *has_xtra_width) {
+	    if (*funky_font || *has_xtra_width ||
+		    (selection_active && region == MISC_REGION)) {
 		if (!sl->s1b[i]) {
 		    continue;
 		}
@@ -1086,7 +1097,7 @@ status_render(int region)
 		text1.font = *fid;
 		XDrawText16(display,
 			*screen_window,
-			screen_gc(sl->color),
+			screen_gc(STATUS_COLOR(i)),
 			COL_TO_X(sl->start + i),
 			status_y,
 			&text1, 1);
@@ -1096,14 +1107,14 @@ status_render(int region)
 		sl->s2b[i].byte2 == sl->d2b[i].byte2) {
 		if (nd) {
 		    XFillRectangle(display, *screen_window,
-			    screen_invgc(sl->color), COL_TO_X(sl->start + i0),
+			    screen_invgc(STATUS_COLOR(i0)), COL_TO_X(sl->start + i0),
 			    status_y - *ascent, *char_width * nd,
 			    *char_height);
 		    text1.chars = sl->s2b + i0;
 		    text1.nchars = nd;
 		    text1.delta = 0;
 		    text1.font = *fid;
-		    XDrawText16(display, *screen_window, screen_gc(sl->color),
+		    XDrawText16(display, *screen_window, screen_gc(STATUS_COLOR(i0)),
 			    COL_TO_X(sl->start + i0), status_y, &text1, 1);
 		    nd = 0;
 		    i0 = -1;
@@ -1115,7 +1126,7 @@ status_render(int region)
 	    }
 	}
 	if (nd) {
-	    XFillRectangle(display, *screen_window, screen_invgc(sl->color),
+	    XFillRectangle(display, *screen_window, screen_invgc(STATUS_COLOR(i0)),
 		    COL_TO_X(sl->start + i0), status_y - *ascent,
 		    *char_width * nd, *char_height);
 	    text1.chars = sl->s2b + i0;
@@ -1123,10 +1134,11 @@ status_render(int region)
 	    text1.delta = 0;
 	    text1.font = *fid;
 	    XDrawText16(display, *screen_window,
-		screen_gc(sl->color),
+		screen_gc(STATUS_COLOR(i0)),
 		COL_TO_X(sl->start + i0), status_y,
 		&text1, 1);
 	}
+#undef STATUS_COLOR
     }
 
     /* Leftmost region has unusual attributes */
@@ -1540,9 +1552,6 @@ do_kmap(bool on)
 static void
 do_script(bool on)
 {
-    if (on && ut_getenv("OIANOSCRIPT") != NULL) {
-	on = false;
-    }
     status_add(SCRIPT,
 	    on ? (*standard_font ? 's' : CG_s) : nullblank, KT_STD);
 }
@@ -1639,6 +1648,29 @@ do_lu(const char *lu)
 		nullblank,
 	    KT_STD);
     }
+}
+
+/**
+ * Set or clear the selection size indicator.
+ *
+ * @param[in] selection	Selection size, or NULL to display the LU name
+ */
+void
+status_selection(const char *selection)
+{
+    if (selection == NULL) {
+	memset(oia_selection, '\0', sizeof(oia_selection));
+	selection_active = false;
+    } else {
+	strncpy(oia_selection, selection, LUCNT);
+	oia_selection[LUCNT] = '\0';
+	selection_active = true;
+    }
+    if (status_2b == NULL) {
+	return;
+    }
+    do_lu(selection_active ? oia_selection : oia_lu);
+    status_touch();
 }
 
 /* Timing */

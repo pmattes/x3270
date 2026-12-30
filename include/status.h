@@ -42,6 +42,7 @@ void status_oerr(int error_type);
 void status_reset(void);
 void status_reverse_mode(bool on);
 void status_screentrace(int n);
+void status_selection(const char *selection);
 void status_script(bool on);
 void status_scrolled(int n);
 void status_syswait(void);

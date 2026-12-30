@@ -39,7 +39,7 @@ VOBJS = $(B3270_OBJECTS) fallbacks.o wb3270res.o
 
 OBJECTS = $(VOBJS) version.o
 LIBS = $(SSLLIB) -lws2_32 -lcomdlg32 -lgdi32 -lwinspool -lcrypt32 -lsecur32
-LIBDEPS = $(DEP3270) $(DEP3270I) $(DEP32XX) $(DEP3270STUBS) $(DEPLIBEXPAT)
+LIBDEPS = $(DEP3270) $(DEP32XX) $(DEP3270STUBS) $(DEPLIBEXPAT)
 SHRTLIBS = -lole32 -luuid
 DLLFLAGS = $(EXTRA_FLAGS) -mno-cygwin -shared -Wl,--export-all-symbols -Wl,--enable-auto-import
 
@@ -65,7 +65,7 @@ wb3270res.o: wb3270.rc wb3270.ico Makefile wb3270.exe.manifest
 	$(WINDRES) -i $< -o $@
 
 b3270.exe: $(OBJECTS) $(LIBDEPS) Makefile
-	$(CC) -o $@ $(CFLAGS) $(OBJECTS) $(LD3270) $(LD3270I) $(LD32XX) $(LD3270STUBS) $(LDLIBEXPAT) $(LIBS)
+	$(CC) -o $@ $(CFLAGS) $(OBJECTS) $(LD3270) $(LD32XX) $(LD3270STUBS) $(LDLIBEXPAT) $(LIBS)
 
 wb3270.exe: b3270.exe
 	cp -p b3270.exe $@

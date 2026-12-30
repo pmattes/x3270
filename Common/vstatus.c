@@ -170,8 +170,10 @@ vstatus_screentrace(int n)
 void
 vstatus_script(bool on)
 {
-    voia_script = on? 's': 0;
-    status_script(on);
+    if (ut_getenv("OIANOSCRIPT") == NULL) {
+	voia_script = on? 's': 0;
+	status_script(on);
+    }
 }
 
 void
@@ -376,12 +378,19 @@ vstatus_line(struct ea *ea, int width)
     ea2[2].ucs4 = IN_NVT? 'N': (voia_boxsolid? 0 :(IN_SSCP? 'S': '?'));
 
     /* Display the status message. */
-    if (voia_msg != NULL) {
-	const char *msg = voia_msg;
-
+    const char *msg = NULL;
+    unsigned char msg_color = 0;
+    if (voia_scrolled_msg != NULL) {
+	msg = voia_scrolled_msg;
+	msg_color = voia_msg_color;
+    } else if (voia_msg != NULL) {
+	msg = voia_msg;
+	msg_color = voia_msg_color;
+    }
+    if (msg != NULL) {
 	for (i = 0; i < 35 && *msg; i++) {
 	    ea2[7 + i].ucs4 = *msg++;
-	    ea2[7 + i].fg = mode3279? voia_msg_color: HOST_COLOR_GREEN;
+	    ea2[7 + i].fg = mode3279? msg_color: HOST_COLOR_GREEN;
 	    ea2[7 + i].gr = GR_INTENSIFY;
 	}
     }
@@ -403,7 +412,7 @@ vstatus_line(struct ea *ea, int width)
 	i++;
     }
     ea2[i++].ucs4 = voia_screentrace;
-    ea2[i++].ucs4 = voia_script;
+    ea2[i++].ucs4 = (ut_getenv("OIANOSCRIPT") == NULL)? voia_script: ' ';
 
     /* Logical unit name. */
     i = rmargin - 25;
