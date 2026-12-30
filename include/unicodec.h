@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2008-2025 Paul Mattes.
+ * Copyright (c) 2008-2026 Paul Mattes.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -41,7 +41,7 @@ extern bool dbcs_allowed;
 					   to DBCS circled alphabetics */
 #define EUO_TOUPPER	0x00000020	/* uppercase */
 
-#define IS_UNICODE_DBCS(u)	((u) >= 0x2e80 && (u) <= 0x9fff)
+#define IS_UNICODE_DBCS(u)	(((u) >= 0x2e80 && (u) <= 0x9fff) || ((u) >= 0xff00 && (u) <= 0xffef))
 
 bool codepage_matches_alias(const char *alias, const char *canon);
 ucs4_t ebcdic_to_unicode(ebc_t e, unsigned char cs, unsigned flags);
