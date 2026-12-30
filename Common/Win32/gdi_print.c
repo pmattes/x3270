@@ -585,7 +585,7 @@ print_dialog_hook(HWND hdlg, UINT ui_msg, WPARAM wparam, LPARAM lparam)
 }
 
 /*
- * Initalize the named GDI printer. If the name is NULL, use the default
+ * Initialize the named GDI printer. If the name is NULL, use the default
  * printer.
  */
 static gdi_status_t

@@ -62,7 +62,7 @@ class valpass():
         'calloc:allocate_dtv:_dl_allocate_tls:allocate_stack:pthread_create:tcl3270_main:',
         # X11 library leaks.
         'malloc:XtMalloc:_XawImInitialize',
-        # So far unexplained unininitalized memory error.
+        # So far unexplained unininitialized memory error.
         'bcmp:resync_display:screen_disp',
         # Apparent bug in getenv().
         'getenv:__gconv_load_cache',
