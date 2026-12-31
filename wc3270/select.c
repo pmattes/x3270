@@ -1281,6 +1281,31 @@ select_sync(unsigned row, unsigned col, unsigned rows, unsigned cols)
     }
 }
 
+/**
+ * @brief Select the entire screen.
+ *
+ * @param[in] ia	Cause
+ * @param[in] argc	Argument count
+ * @param[in] argv	Arguments
+ *
+ * @returns true for success
+ */
+static bool
+SelectAll_action(ia_t ia, unsigned argc, const char **argv)
+{
+    action_debug(AnSelectAll, ia, argc, argv);
+    if (check_argc(AnSelectAll, argc, 0, 0) < 0) {
+	return false;
+    }
+
+    select_start_row = 0;
+    select_start_col = 0;
+    select_end_row = ROWS - 1;
+    select_end_col = COLS - 1;
+    reselect(true);
+    return true;
+}
+
 /*
  * Add the current location to the selection. Called from the four SelectXxx
  * actions.
@@ -1390,6 +1415,7 @@ select_register(void)
     static action_table_t select_actions[] = {
 	{ AnCopy,	Copy_action,		ACTION_KE },
 	{ AnCut,	Cut_action,		ACTION_KE },
+	{ AnSelectAll,	SelectAll_action,	ACTION_KE },
 	{ AnSelectDown,	SelectDown_action,	ACTION_KE },
 	{ AnSelectLeft,	SelectLeft_action,	ACTION_KE },
 	{ AnSelectRight,SelectRight_action,	ACTION_KE },

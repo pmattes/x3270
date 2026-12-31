@@ -263,6 +263,8 @@ x3270.keymap.base: \
 	:<Key>Print:			PrintText()\n\
 	Meta<Key>l:			Redraw()\n\
 	Alt<Key>l:			Redraw()\n\
+	Meta<Key>p:			PrintText()\n\
+	Alt<Key>p:			PrintText()\n\
 	Alt<Key>q:			Quit(-force)\n\
 	:<Key>dead_acute:		Compose() Key(apostrophe)\n\
 	:<Key>dead_grave:	 	Compose() Key(grave)\n\
@@ -317,8 +319,6 @@ x3270.keymap.base.3270: #override \
 	Alt<Key>h:			Home()\n\
 	Meta<Key>i:			Set(insertMode,true)\n\
 	Alt<Key>i:			Set(insertMode,true)\n\
-	Meta<Key>p:			PrintText()\n\
-	Alt<Key>p:			PrintText()\n\
 	Meta<Key>r:			Reset()\n\
 	Alt<Key>r:			Reset()\n\
 	Meta<Key>u:			Unselect()\n\
@@ -334,6 +334,7 @@ x3270.keymap.base.3270: #override \
 x3270.keymap.base.nvt: #override \
 	Shift<Key>Prior:		PageUp()\n\
 	Shift<Key>Next:			PageDown()\n\
+	Shift Ctrl<Key>a:		SelectAll(PRIMARY)\n\
 	Shift Ctrl<Key>c:		set-select(CLIPBOARD)\n\
 	Shift Ctrl<Key>v:		insert-selection(CLIPBOARD)
 ! Keymap that restores the old (pre 3.3) mouse-click behavior.

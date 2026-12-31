@@ -44,7 +44,6 @@ x3270.keymap.base: \n\
         Alt <Key>2: PA(2)\n\
         Alt <Key>3: PA(3)\n\
         Alt <Key>^: Key(notsign)\n\
-       Ctrl <Key>c: Copy()\n\
         Alt <Key>k: Keypad()\n\
         Alt <Key>K: Keypad()\n\
         Alt <Key>l: Redraw()\n\
@@ -58,8 +57,6 @@ x3270.keymap.base: \n\
         Alt <Key>q: Quit(-force)\n\
         Alt <Key>Q: Quit(-force)\n\
         Alt <Key>v: Paste(-nomargin)\n\
-       Ctrl <Key>v: Paste()\n\
-       Ctrl <Key>x: Cut()\n\
        Ctrl <Key>]: Escape()\n\
      Shift <Key>F1: PF(13)\n\
      Shift <Key>F2: PF(14)\n\
@@ -80,9 +77,10 @@ x3270.keymap.base: \n\
          <Key>NEXT: Scroll(forward)\n\
 	  <Key>END: FieldEnd()
 x3270.keymap.base.3270: \n\
-      Ctrl <Key>a: Attn()\n\
+      Ctrl <Key>a: SelectAll()\n\
        Alt <Key>a: Attn()\n\
        Alt <Key>A: Attn()\n\
+      Ctrl <Key>c: Copy()\n\
        Alt <Key>c: Clear()\n\
        Alt <Key>C: Clear()\n\
       Ctrl <Key>d: Dup()\n\
@@ -104,6 +102,8 @@ x3270.keymap.base.3270: \n\
        Alt <Key>r: Reset()\n\
        Alt <Key>R: Reset()\n\
       Ctrl <Key>u: DeleteField()\n\
+      Ctrl <Key>v: Paste()\n\
+      Ctrl <Key>x: Cut()\n\
       <Key>INSERT: Toggle(insertMode)\n\
    Shift <Key>TAB: BackTab()\n\
         <Key>BACK: Erase()\n\
@@ -114,6 +114,10 @@ x3270.keymap.base.3270: \n\
    Ctrl <Key>LEFT: PreviousWord()\n\
     Shift <Key>UP: SelectUp()\n\
   Shift <Key>DOWN: SelectDown()
+x3270.keymap.base.nvt: \n\
+Shift Ctrl <Key>A: SelectAll()\n\
+Shift Ctrl <Key>C: Copy()\n\
+Shift Ctrl <Key>V: Paste()
 ! wc3270 keymap for more 3270-ish behavior: The Enter key is Newline and the
 ! Right-Ctrl key is Enter.
 x3270.keymap.rctrl.3270: \
