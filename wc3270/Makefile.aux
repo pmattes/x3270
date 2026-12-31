@@ -36,7 +36,7 @@ include m4man.mk
 
 DOCS = html/$(PRODUCT)-man.html
 
-src.tgz: $(DOCS) wc3270.iss package.ps1 run-signtool.ps1 Makefile.aux prepare
+src.tgz: $(DOCS) prepare
 
 prepare: configure
 configure: configure.in

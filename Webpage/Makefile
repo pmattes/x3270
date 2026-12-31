@@ -29,12 +29,11 @@ top = ../..
 objdir = ../obj/Webpage
 this = $(top)/Webpage
 
-export VPATH = $(this):$(top)/Common
 export TOP = $(top)
 export THIS = $(this)
 
 MAKEINC = -I$(this) -I$(top)/Common
-MKIT = $(MAKE) -C $(objdir) $(MAKEINC) -f $(this)/Makefile.obj $@
+MKIT = $(MAKE) -C $(objdir) $(MAKEINC) VPATH=$(this):$(top)/Common -f $(this)/Makefile.obj $@
 
 default: all
 
