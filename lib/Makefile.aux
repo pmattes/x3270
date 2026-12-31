@@ -1,4 +1,4 @@
-# Copyright (c) 2015-2025 Paul Mattes.
+# Copyright (c) 2015-2026 Paul Mattes.
 # All rights reserved.
 # 
 # Redistribution and use in source and binary forms, with or without
@@ -28,11 +28,9 @@
 
 prepare src.tgz: configure
 	$(MAKE) -C 3270 -f Makefile.aux $@
-	$(MAKE) -C 3270i -f Makefile.aux $@
 	$(MAKE) -C 32xx -f Makefile.aux $@
 	$(MAKE) -C 3270stubs -f Makefile.aux $@
 	$(MAKE) -C w3270 -f Makefile.aux $@
-	$(MAKE) -C w3270i -f Makefile.aux $@
 	$(MAKE) -C w32xx -f Makefile.aux $@
 	$(MAKE) -C w3270stubs -f Makefile.aux $@
 configure: configure.in
