@@ -127,6 +127,7 @@
 #define AnScreenTrace	"ScreenTrace"
 #define AnScript	"Script"
 #define AnScroll	"Scroll"
+#define AnSelectAll	"SelectAll"
 #define AnSelectDown	"SelectDown"
 #define AnSelectLeft	"SelectLeft"
 #define AnSelectRight	"SelectRight"
