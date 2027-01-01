@@ -33,10 +33,12 @@ all: $(FILES)
 
 PYTHON = /usr/bin/python3
 
-Downloads.mw: Downloads.mw.tmpl $(THIS)/mkdownloads.py
+.PHONY: FORCE
+
+Downloads.mw: Downloads.mw.tmpl $(THIS)/mkdownloads.py FORCE
 	$(PYTHON) $(THIS)/mkdownloads.py --input $< --input-directory $(TOP)/../../Release --repo /home/pdm/wxfer --output $@
 
-Release_Notes.mw: Release_Notes.mw.tmpl $(THIS)/mkdownloads.py
+Release_Notes.mw: Release_Notes.mw.tmpl $(THIS)/mkdownloads.py FORCE
 	$(PYTHON) $(THIS)/mkdownloads.py --input $< --input-directory $(TOP)/../../Release --output $@
 
 x3270_Default_keymap.mw: $(TOP)/x3270/fb-x3270 $(THIS)/mkkeymap.py
