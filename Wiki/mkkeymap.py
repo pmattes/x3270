@@ -35,7 +35,7 @@ import sys
 
 ENTRY_RE = re.compile(r'\s*(:?[^:]+)\s*?:\s*(.*)')
 ACTIONS_RE = re.compile(r'([A-Za-z][A-Za-z0-9-_]*)\(([^()]*)\)')
-specific = { 'SelectDown', 'SelectUp', 'Cut' }
+specific = { 'SelectDown', 'SelectUp', 'Cut', 'SelectAll' }
 column1 = { 'x3270': 'Event', 'wc3270': 'Key', 'c3270': 'Keys',}
 
 # Extract the text selected by (or not selected by) an #ifdef _WIN32
@@ -172,7 +172,7 @@ def generate_wx3270_keymap(input_file: Path) -> str:
     m3270 = [entry for entry in keymap_entries if '3270' in entry[3]]
     nvt = [entry for entry in keymap_entries if 'NVT' in entry[3]]
     apl = [entry for entry in keymap_entries if 'APL' in entry[3]]
-    ret = '{{DISPLAYTITLE:wc3270/Default_keymap}}[[Category:Keymaps]]'
+    ret = '{{DISPLAYTITLE:wx3270/Default keymap}}[[Category:Keymaps]]'
 
     if base:
         ret += '\n== Base keymap ==\n'
@@ -204,7 +204,7 @@ def generate_xc_keymap(input_file: Path, emulator: str) -> str:
     nvt = generate_one_xc_keymap(text, f'x3270.keymap.base.nvt', emulator)
 
     # Dump the output.
-    ret = '{{DISPLAYTITLE:' + emulator + '/Default_keymap}}[[Category:Keymaps]]\n'
+    ret = '{{DISPLAYTITLE:' + emulator + '/Default keymap}}[[Category:Keymaps]]\n'
     ret += '== Base keymap ==\n'
     ret += base + '\n'
     if m3270:
